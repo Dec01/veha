@@ -1,7 +1,7 @@
 ---
 title: Веха в контейнере
 status: current
-verified: 2026-11-17
+verified: 2026-11-28
 sources: [Dockerfile, compose.example.yaml, .dockerignore, veha/cli.py, veha/listen.py, veha/viz/app.py, veha/config.py, veha/runner.py, veha/allure_store.py, veha/core/map_state.py, veha/viz/live.py]
 audience: user
 # адреса 127.0.0.1 и 0.0.0.0 линтер принимает за версии
@@ -121,6 +121,7 @@ curl без этих заголовков с `Host: 127.0.0.1:8770` пройдё
 | отчёты и raw-снимки Allure | `<runner.allure.store>/<система>/<контур>/<набор>/` (по умолчанию `.veha/allure/…`) | публикация и ротация после прогона |
 | накопленное состояние карты | `.veha/map/<система>/<контур>/state.json` | после завершённого прогона с опубликованным Allure |
 | состояние, audit и manifest lifecycle-плагинов | `.veha/lifecycle/` в корне проекта | настройки и прогон с `lifecycle_plugins` |
+| постоянный режим обслуживания runner | `.veha/runner-maintenance.json` | включение или выключение admission |
 | отметки МР | `<live.snapshot_dir>/mr_checks.json` | отметка в окне «Live» |
 | очистка результатов Allure | файлы `<UUID>-…` в `reports.allure` | кнопка очистки |
 | результаты перезапуска кейса | `reports.allure` (пишет pytest проекта) | перезапуск кейса |
