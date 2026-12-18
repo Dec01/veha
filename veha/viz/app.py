@@ -26,11 +26,13 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from contextlib import asynccontextmanager
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlsplit
@@ -48,7 +50,10 @@ from veha import runner as veha_runner
 from veha.core import graph as core_graph
 from veha.core import map_state
 from veha.core import sources as core_sources
+from veha.viz import agent as agent_api
 from veha.viz import assets
+from veha.viz import cases as case_registry
+from veha.viz.chain import ChainManager
 from veha.viz.live import Live, LiveGenerationError
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -96,6 +101,12 @@ class RerunRequest(BaseModel):
     nodeid: str
 
 
+class ChainRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    suites: List[str]
+
+
 class MaintenanceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -120,6 +131,7 @@ class Server:
         self.cfg = veha_config.load(self.root)
         self.live = Live(self.cfg)
         self.runner = veha_runner.Runner(self.cfg)
+        self.chain = ChainManager(self)
         self._graph: Optional[dict] = None
         self.last_sources: Optional[core_sources.Sources] = None
         # Карточки и вложения не перечитывают весь raw заново: saved неизменяем,
@@ -156,6 +168,11 @@ class Server:
         status = self.runner.status()
         if self.rerun_lock.locked():
             status["busy"] = True
+        chain = self.chain.status()
+        if chain:
+            status["chain"] = chain
+            if chain.get("status") in ("running", "stopping"):
+                status["busy"] = True
         return status
 
     def shutdown(self) -> None:
@@ -168,6 +185,7 @@ class Server:
         with self._proc_lock:
             self.closing = True
             proc = self._rerun_proc
+        self.chain.shutdown()
         self.runner.close()
         if proc is not None and proc.poll() is None:
             veha_runner.kill_tree(proc)
@@ -213,7 +231,75 @@ class Server:
         return allure_store.saved_runs(store, system=scope.system, env=scope.env,
                                        history=history)
 
+    def test_cases(self, *, q: str = "", status: str = "", suite: str = "",
+                   offset: int = 0, limit: int = 200, snapshot: str = "") -> dict:
+        """Последнее состояние каждого variant по saved runs и текущему raw."""
+        runs = self.saved_runs()
+        if snapshot and snapshot != "__current__":
+            runs = [entry for entry in runs if entry["snapshot"] == snapshot]
+            if not runs:
+                raise HTTPException(404, "сохранённый прогон не найден или уже удалён")
+        payloads = []
+        if snapshot != "__current__":
+            for entry in runs:
+                raw = self.require_allure_dir(entry["snapshot"])
+                loaded = self.run_allure(entry["snapshot"], raw=raw)
+                payloads.append((entry, loaded["tests"]))
+        if not snapshot or snapshot == "__current__":
+            current = self.allure_dir
+            if current is not None and current.is_dir():
+                loaded = self.run_allure(raw=current)
+                payloads.append(({"snapshot": "__current__", "suite": "current",
+                                  "suiteLabel": "Текущие результаты / ручной перезапуск"},
+                                 loaded["tests"]))
+        return case_registry.catalog(payloads, q=q, status=status, suite=suite,
+                                     offset=offset, limit=limit)
+
+    def allure_report_file(self, suite: str, snapshot: str, relative: str) -> Path:
+        """Опубликованный HTML/ресурс Allure, только latest или существующий run id."""
+        self.graph_structure()
+        store = self._store()
+        if store is None or self.last_sources is None:
+            raise HTTPException(404, "хранилище Allure не настроено")
+        scope = self.last_sources.artifacts.scope
+        if suite not in {item.key for item in veha_runner.suites(self.cfg)}:
+            raise HTTPException(404, "набор Allure не зарегистрирован")
+        published = [item for item in self.saved_runs() if item["suite"] == suite]
+        published_ids = {item["snapshot"] for item in published}
+        if not published or (snapshot != "latest" and snapshot not in published_ids):
+            raise HTTPException(404, "опубликованный отчёт Allure не найден или уже удалён")
+        base = store / scope.system / scope.env / suite
+        if snapshot == "latest":
+            report = base / "latest"
+        else:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", snapshot):
+                raise HTTPException(400, "недопустимый snapshot")
+            report = base / "runs" / snapshot
+        if not report.is_dir():
+            raise HTTPException(404, "отчёт Allure не найден или уже удалён")
+        root = report.resolve()
+        store_root = store.resolve()
+        if root != store_root and store_root not in root.parents:
+            raise HTTPException(400, "отчёт ведёт за пределы хранилища Allure")
+        if snapshot == "latest" and root not in {
+                (base / "runs" / item).resolve() for item in published_ids}:
+            raise HTTPException(400, "latest не указывает на опубликованный снимок")
+        target = (root / (relative or "index.html")).resolve()
+        if target != root and root not in target.parents:
+            raise HTTPException(400, "недопустимый путь отчёта")
+        if target.is_dir():
+            target = target / "index.html"
+        if not target.is_file():
+            raise HTTPException(404, "файл отчёта не найден")
+        return target
+
     def selected_run(self, snapshot: str = "") -> tuple:
+        if snapshot == "__current__":
+            path = self.allure_dir
+            if path is None or not path.is_dir():
+                raise HTTPException(404, "текущий каталог Allure не найден")
+            return {"snapshot": "__current__", "suite": "current",
+                    "label": "Текущие результаты / ручной перезапуск"}, path
         runs = self.saved_runs()
         if snapshot:
             entry = next((item for item in runs if item["snapshot"] == snapshot), None)
@@ -287,6 +373,9 @@ class Server:
             graph["run"] = {**(run or {}), "runKey": entry["snapshot"],
                             "suite": entry["suite"], "suiteLabel": entry["label"],
                             "problems": list(allure.get("problems") or [])}
+            coverage = dict(graph.get("coverage") or {})
+            coverage["selected"] = entry.get("coverage") or coverage.get("selected") or {}
+            graph["coverage"] = coverage
         elif snapshot:
             raise HTTPException(404, "сохранённый прогон не найден или уже удалён")
         return graph
@@ -451,6 +540,32 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
             return _origin_of(referer) == own
         return True
 
+    @app.get("/api/agent")
+    def agent_discovery() -> dict:
+        """Самоописание read-first API: состояние, возможности и безопасные ссылки."""
+        return agent_api.discovery(srv)
+
+    @app.get("/api/agent/runs")
+    def agent_runs() -> dict:
+        return agent_api.runs(srv)
+
+    @app.get("/api/agent/coverage")
+    def agent_coverage(run: str = "") -> dict:
+        try:
+            return agent_api.coverage(srv, snapshot=run)
+        except HTTPException as exc:
+            code = "run_not_found" if exc.status_code == 404 else "coverage_unavailable"
+            message = exc.detail if isinstance(exc.detail, str) else "покрытие недоступно"
+            raise HTTPException(exc.status_code, {"code": code, "message": message}) from None
+
+    @app.get("/api/agent/sources")
+    def agent_sources() -> dict:
+        return agent_api.sources(srv)
+
+    @app.get("/api/agent/live")
+    def agent_live() -> dict:
+        return _live_read(lambda: agent_api.live(srv))
+
     @app.get("/api/graph")
     def get_graph(refresh: bool = False, run: str = "") -> dict:
         """Накопленный граф плюс сводка выбранного сохранённого прогона."""
@@ -515,8 +630,16 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
                 "lines": [redact.text(ln.rstrip()) for ln in lines[start:stop]],
                 "start": start, "end": stop, "total": total, "hasMore": start > 0}
 
+    @app.get("/api/test-cases")
+    def test_cases(status: str = "", q: str = "", suite: str = "", limit: int = 200,
+                   offset: int = 0, run: str = "") -> dict:
+        """Реестр последних состояний тест-кейсов по сохранённым и текущим результатам."""
+        return srv.test_cases(q=q, status=status, suite=suite, offset=offset,
+                              limit=limit, snapshot=run)
+
     @app.get("/api/tests")
-    def list_tests(status: str = "", q: str = "", limit: int = 400, run: str = "") -> dict:
+    def list_tests(status: str = "", q: str = "", limit: int = 400,
+                   offset: int = 0, run: str = "") -> dict:
         """Список тестов выбранного сохранённого прогона, не накопленной карты."""
         allure = srv.run_allure(run)
         summary = core_graph.run_summary(allure["tests"], 1) or {}
@@ -532,8 +655,12 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
                     or low in (t.get("feature") or "").lower()]
         rows.sort(key=lambda t: (t.get("status") != "failed", t.get("status") != "broken",
                                  t.get("feature") or "", t.get("name") or ""))
+        size = max(1, min(limit, 2000))
+        start = max(0, offset)
+        page = rows[start:start + size]
         return {"total": len(rows), "failedKnown": len(failed),
-                "tests": rows[:max(1, min(limit, 2000))],
+                "tests": page, "limit": size, "offset": start,
+                "truncated": start + len(page) < len(rows),
                 "problems": list(allure.get("problems") or [])}
 
     @app.get("/api/test")
@@ -582,6 +709,12 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
             return FileResponse(str(path), media_type="image/png")
         text = redact.document(path.read_text(encoding="utf-8", errors="replace"))
         return {"source": source, "size": path.stat().st_size, "text": text[:400_000]}
+
+    @app.get("/allure/{suite}/{snapshot}/{relative:path}")
+    def allure_report(suite: str, snapshot: str, relative: str = "index.html"):
+        """Read-only опубликованный Allure, без сырых каталогов и произвольных путей."""
+        path = srv.allure_report_file(suite, snapshot, relative)
+        return FileResponse(str(path))
 
     # ------------------------------------------------------------------ live
     def _live_read(read: Any) -> dict:
@@ -752,6 +885,40 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
         except lifecycle.LifecycleError as exc:
             raise HTTPException(409, str(exc))
 
+    @app.post("/api/plugins/{key}/run")
+    def plugin_run(key: str) -> dict:
+        srv.require_writable("ручной запуск плагина не выполняется")
+        srv.require_scope()
+        with srv.exec_lock:
+            try:
+                srv.runner.require_admission()
+            except RuntimeError as exc:
+                raise HTTPException(409, str(exc))
+            if (srv.runner.busy or srv.rerun_lock.locked()
+                    or (srv.chain.status() or {}).get("status") in ("running", "stopping")):
+                raise HTTPException(409, "во время прогона плагин вручную не запускается")
+            snapshots = lifecycle.snapshots(srv.cfg, key)
+            if not snapshots:
+                raise HTTPException(404, "плагин не зарегистрирован")
+            if not any("recovery" in (item.get("stages") or []) for item in snapshots):
+                raise HTTPException(409, "плагин не поддерживает ручной запуск recovery")
+            event = {"run_id": f"manual-{uuid.uuid4().hex[:12]}", "suite": key,
+                     "scope": srv.scope.as_dict(), "settings": {}}
+            lock = lifecycle.FileLock(lifecycle.state_dir(srv.cfg) / "runner.lock")
+            if not lock.acquire():
+                raise HTTPException(409, "прогон занят другим процессом veha")
+            try:
+                try:
+                    results = lifecycle.run_stage(
+                        srv.cfg, snapshots, "recovery", event,
+                        on_start=srv.runner._remember_plugin_proc)
+                except lifecycle.LifecycleError as exc:
+                    raise HTTPException(409, str(exc))
+            finally:
+                lock.release()
+        return {**lifecycle.public_state(srv.cfg),
+                "result": [item.as_dict() for item in results]}
+
     @app.get("/api/runner/suites")
     def runner_suites() -> dict:
         arts = srv.graph()["artifacts"]
@@ -782,6 +949,7 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
             "trend": veha_runner.trend(history),
             "trendSeries": series,
             "readonly": srv.readonly,
+            "chain": srv.chain.status(),
             **status,
         }
 
@@ -825,6 +993,9 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
         scope = srv.scope
         context = {"mr": _mr_context(req.mr)} if req.mr else {}
         with srv.exec_lock:
+            chain = srv.chain.status() or {}
+            if chain.get("status") in ("running", "stopping"):
+                raise HTTPException(409, "идёт цепочка прогонов — дождитесь окончания")
             if srv.rerun_lock.locked():
                 raise HTTPException(409, "идёт перезапуск кейса — дождись окончания")
             try:
@@ -835,6 +1006,27 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
             except ValueError as exc:
                 raise HTTPException(400, str(exc))
         return srv.runner_status()
+
+    @app.post("/api/runner/chain")
+    def runner_chain(req: ChainRequest) -> dict:
+        srv.require_writable("цепочка прогонов не запускается")
+        srv.require_scope()
+        if srv.rerun_lock.locked():
+            raise HTTPException(409, "идёт перезапуск кейса — дождись окончания")
+        try:
+            chain = srv.chain.start(req.suites, scope=srv.scope,
+                                    on_finish=lambda st, scope: _remember_run(st, scope))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc))
+        return {"chain": chain, **srv.runner_status()}
+
+    @app.post("/api/runner/chain/stop")
+    def runner_chain_stop() -> dict:
+        srv.require_writable("цепочка не останавливается")
+        stopped = srv.chain.stop()
+        return {"stopped": stopped, **srv.runner_status()}
 
     @app.post("/api/runner/maintenance")
     def runner_maintenance(req: MaintenanceRequest) -> dict:

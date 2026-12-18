@@ -15,8 +15,8 @@ const dockBody = document.getElementById('dock-body');
 const dockNote = document.getElementById('dock-note');
 
 let g = null;
-let tab = 'overview';
-let section = 'map';       // map — карта; иначе раздел-страница
+let tab = 'home';
+let section = 'home';      // home — обзор; map — Атлас; остальное — рабочие страницы
 /* История переходов между вкладками: из «Обзора» кликом уходят в «Эндпоинты»,
  * из требования — в «Отчёт», и вернуться было некуда. */
 const trail = [];
@@ -27,18 +27,24 @@ const F = { q: '', method: '', service: '', subtype: '', status: '', missing: ''
 /* Пять разделов в шапке: карта и четыре страницы, у каждой свои подразделы.
  * Подраздел — вид со своей разметкой (view*), раздел только выбирает, какой показать. */
 const SECTIONS = [
-  ['cov', 'Покрытие', [['overview', 'Обзор'], ['endpoints', 'Эндпоинты'], ['matrix', 'Методика']]],
-  ['sys', 'Система', [['links', 'Связи'], ['schema', 'Схема БД'], ['services', 'Сервисы']]],
+  ['home', 'Обзор', [['home', 'Состояние']]],
+  ['run', 'Прогоны', [['run', 'Выбранный прогон'], ['cases', 'Тест-кейсы'],
+                      ['runner', 'Запуск и история'], ['log', 'Логи']]],
+  ['cov', 'Покрытие', [['overview', 'Обзор'], ['endpoints', 'Эндпоинты'],
+                       ['services', 'По сервисам'], ['matrix', 'Методика']]],
+  ['map', 'Атлас', [['map', 'Сцена'], ['links', 'Связи'], ['atlasEndpoints', 'Эндпоинты']]],
   ['req', 'Требования', [['specs', 'Требования'], ['contract', 'Контракт']]],
-  ['run', 'Прогон', [['run', 'Прогон'], ['runner', 'Раннер'], ['log', 'Лог'], ['live', 'Live']]],
-  ['plugins', 'Плагины', [['plugins', 'Плагины']]],
+  ['sys', 'Система', [['live', 'Стенд и MR'], ['schema', 'Данные'],
+                      ['sources', 'Источники'], ['plugins', 'Настройки']]],
 ];
 const TABS = SECTIONS.flatMap(([, , tabs]) => tabs);
-const sectionOf = (t) => (SECTIONS.find(([, , tabs]) => tabs.some(([k]) => k === t)) || ['cov'])[0];
-const lastTab = { cov: 'overview', sys: 'links', req: 'specs', run: 'run', plugins: 'plugins' };
+const sectionOf = (t) => (SECTIONS.find(([, , tabs]) => tabs.some(([k]) => k === t)) || ['home'])[0];
+const lastTab = { home: 'home', cov: 'overview', map: 'map', sys: 'live', req: 'specs', run: 'run' };
 // для палитры команд: разделы и подразделы
-window.vehaSections = [['map', 'Карта']].concat(
-  SECTIONS.flatMap(([, label, tabs]) => tabs.map(([k, l]) => [k, l === label ? l : `${label} → ${l}`])));
+window.vehaSections = [['home', 'Обзор'], ['map', 'Атлас'], ['links', 'Атлас → Связи'],
+  ['atlasEndpoints', 'Атлас → Эндпоинты']].concat(
+  SECTIONS.filter(([key]) => !['home', 'map'].includes(key)).flatMap(([, label, tabs]) =>
+    tabs.map(([k, l]) => [k, l === label ? l : `${label} → ${l}`])));
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -123,9 +129,58 @@ function renderActiveFilters() {
 }
 
 /* ------------------------------------------------------------------- обзор */
+function viewHome() {
+  return window.vehaDashboard.render(g, { isStatic: window.vehaApi.isStatic });
+}
+
+function viewAtlasEndpoints() {
+  return `<div class="page-heading"><div><h1>Эндпоинты Атласа</h1>
+    <p>Тот же перечень, но с осознанным переходом к системной модели: раскройте строку,
+      затем откройте узел в Атласе или экспортируйте его.</p></div></div>` + viewEndpoints();
+}
+
+const SOURCE_PURPOSE = {
+  'contract.openapi': 'Операции, параметры, тело и коды API',
+  'db.schema': 'Таблицы, колонки, ключи и размер базы',
+  'db.effects': 'Какие данные изменяют тесты',
+  'bus.flow': 'События и сообщения между сервисами',
+  'containers.logs': 'Логи работы контейнеров',
+  'specs.requirements': 'Требования и их связь с тестами',
+  'ui.flow': 'Связи экранов и API',
+  'load.profile': 'Нагрузка и деградация',
+  'runner.history': 'История исходов и покрытия прогонов',
+};
+function viewSources() {
+  const rows = window.vehaDashboard.sources(g);
+  const diagnostics = AT().diagnostics ? AT().diagnostics() : '';
+  const scope = (g.artifacts || {}).scope || {};
+  const ok = rows.filter((item) => item.state === 'ok').length;
+  const bad = rows.filter((item) => !['ok', 'missing'].includes(item.state)).length;
+  return `<div class="page-heading"><div><h1>Источники данных</h1>
+    <p>${esc(scope.system || 'система не выбрана')} / ${esc(scope.env || 'контур не выбран')}
+      · ${ok} готовы · ${bad} с ошибками. Здесь видно происхождение каждого показателя.</p></div></div>
+    ${diagnostics ? `<details class="source-notes"><summary>Технические предупреждения и оговорки</summary>
+      <div class="notes">${diagnostics}</div></details>` : ''}
+    <div class="tbl-wrap"><table class="tbl"><thead><tr>
+      <th>Что читаем</th><th>Зачем</th><th>Состояние</th><th>Обновлено</th><th>Диагностика</th><th></th>
+    </tr></thead><tbody>${rows.map((item) => `<tr>
+      <td>${esc(item.label)}${item.optional ? ' <span class="chip">опционально</span>' : ''}</td>
+      <td class="muted">${esc(SOURCE_PURPOSE[item.kind] || 'наблюдения проекта')}</td>
+      <td><span class="chip ${item.state === 'ok' ? 'ok' : item.state === 'missing' ? '' : 'bad'}">${
+        esc(item.stateLabel)}</span></td>
+      <td class="muted">${esc(item.collectedAt || '—')}</td>
+      <td>${esc(item.problems.join('; ') || (item.optional && item.state === 'missing'
+        ? 'источник не подключён; остальные показатели доступны' : '—'))}</td>
+      <td><button class="act sm" data-source-open="${esc(item.kind)}">Открыть</button></td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+
+let coverageBasis = 'cumulative';
 function viewOverview() {
-  const s = (g.coverage || {}).summary || {};
-  const runs = (g.coverage || {}).runs || {};
+  const selectedCoverage = coverageBasis === 'selected'
+    ? ((g.coverage || {}).selected || {}) : (g.coverage || {});
+  const s = selectedCoverage.summary || {};
+  const runs = selectedCoverage.runs || {};
   const r = g.run || {};
   // `summary.avg: null` — отчёт ничего не посчитал (partest 2.7.0 при `endpoints: 0`):
   // среднего нет, и разницы с прошлым прогоном тоже
@@ -134,6 +189,25 @@ function viewOverview() {
   const d = noAvg || runs.deltaCoverage == null || num(runs.deltaCoverage) === '' ? null
     : num(runs.deltaCoverage);
   const passRate = r.total ? Math.round((r.passed / r.total) * 100) : null;
+  const saved = (g.savedRuns || []).find((item) =>
+    (item.snapshot || item.key) === (r.runKey || r.key));
+  const mapScope = (saved && saved.mapScope) || r.mapScope || '';
+  const partial = coverageBasis === 'selected' && (g.meta || {}).partialRun === true;
+  const cumulative = coverageBasis === 'cumulative';
+  const context = `<div class="cov-context ${partial ? 'part' : ''}">
+    <strong>${cumulative ? 'Актуальное покрытие · накопленные наблюдения'
+      : `${partial ? 'Частичный прогон' : 'Выбранный прогон'} · ${esc(r.suiteLabel || r.suite || 'текущий')}`}</strong>
+    <span>${cumulative
+      ? `Выполненные проверки объединены без дублей: ${num(s.runCount)} прогонов. Обновлено ${esc(
+        s.updatedAt ? new Date(s.updatedAt * 1000).toLocaleString('ru-RU') : 'время не записано')}.`
+      : partial
+        ? 'Это не общий KPI системы: покрытие относится только к области этого прогона.'
+        : 'Покрытие и исходы тестов относятся к выбранному прогону.'}
+      ${mapScope && !cumulative ? ` Область: <b>${esc(mapScope)}</b>.` : ''}</span></div>
+    <div class="chips pad-b" role="group" aria-label="Основа покрытия">
+      <button class="chip ${cumulative ? 'on' : ''}" data-covbasis="cumulative">Актуальное покрытие</button>
+      <button class="chip ${!cumulative ? 'on' : ''}" data-covbasis="selected">Выбранный прогон</button>
+    </div>`;
 
   const kpi = (label, value, sub, color) => `<div class="kpi">
     <div class="kv-label">${esc(label)}</div>
@@ -151,8 +225,8 @@ function viewOverview() {
       <code>rm -rf allure-results</code>.
     </div>` : '';
 
-  return warn + `<div class="grid-kpi">
-    ${kpi('Среднее покрытие', pct(s.avg), noAvg && s.avg === null ? 'не посчитано'
+  return context + warn + `<div class="grid-kpi">
+    ${kpi(cumulative ? 'Актуальное покрытие' : 'Покрытие прогона', pct(s.avg), noAvg && s.avg === null ? 'не посчитано'
       : d == null ? 'по методике'
       : `${d > 0 ? '▲' : '▼'} ${Math.abs(d)} п.п. к прошлому прогону`,
       d == null || d < 0 ? null : 'var(--ok)')}
@@ -184,7 +258,7 @@ function viewOverview() {
 
     <section class="win">
       <h3>Чего не хватает чаще всего (ось B)</h3>
-      <table class="mini"><tbody>${((g.coverage || {}).missingTop || []).slice(0, 8)
+      <table class="mini"><tbody>${(selectedCoverage.missingTop || []).slice(0, 8)
         .map((x) => `<tr class="click" data-set="missing" data-val="${esc(x.tc)}">
           <td>${esc(x.tc)}</td><td class="num">${num(x.count)}</td>
           <td class="barcell"><i data-css="width:${Math.min(100, (num(x.count) || 0) * 4)}%"></i></td></tr>`)
@@ -247,21 +321,7 @@ function viewEndpoints() {
     <div class="tbl-wrap">
       <table class="tbl">
         ${head}
-        <tbody>${rows.slice(0, 400).map((n) => {
-          const m = n.meta || {};
-          return `<tr class="click" data-node="${esc(n.id)}">
-            <td><span class="m m-${esc((m.method || '').toLowerCase())}">${esc(m.method || '')}</span></td>
-            <td class="path">${esc(m.path || n.label)}</td>
-            <td>${esc(m.service || '—')}</td>
-            <td class="muted">${esc(m.subtype || '—')}</td>
-            <td><span class="dotc" data-css="background:${covColor(m.status)}"></span>${pct(m.coverage)}</td>
-            <td>${(m.missing || []).length
-              ? `<span class="chip">${(m.missing || []).length}</span>` : ''}</td>
-            <td class="num">${m.calls == null ? '' : num(m.calls)}</td>
-            <td class="num">${num((m.timing || {}).msP95 ?? '')}</td>
-            <td class="num">${m.runFailed ? `<span class="chip bad">${num(m.runFailed)}</span>` : ''}</td>
-          </tr>`;
-        }).join('')}</tbody>
+        <tbody>${rows.slice(0, 400).map(rowHtml).join('')}</tbody>
       </table>
       ${rows.length > 400 ? `<div class="muted pad">показаны первые 400 из ${rows.length}</div>` : ''}
       ${rows.length ? '' : '<div class="muted pad">под фильтр ничего не подошло</div>'}
@@ -286,7 +346,7 @@ function avgCoverage(list) {
 
 function rowHtml(n) {
   const m = n.meta || {};
-  return `<tr class="click" data-node="${esc(n.id)}">
+  const row = `<tr class="click" data-endpoint="${esc(n.id)}" aria-expanded="false">
     <td><span class="m m-${esc((m.method || '').toLowerCase())}">${esc(m.method || '')}</span></td>
     <td class="path">${esc(m.path || n.label)}</td>
     <td>${esc(m.service || '—')}</td>
@@ -297,6 +357,52 @@ function rowHtml(n) {
     <td class="num">${num((m.timing || {}).msP95 ?? '')}</td>
     <td class="num">${m.runFailed ? `<span class="chip bad">${num(m.runFailed)}</span>` : ''}</td>
   </tr>`;
+  return row + endpointDetail(n);
+}
+
+function endpointDetail(n) {
+  const m = n.meta || {};
+  const requirements = ((g.specs || {}).requirements || []).filter((r) => (r.nodes || []).includes(n.id));
+  const lastRun = m.lastRun || {};
+  const tests = (m.observed || []).slice(0, 8);
+  return `<tr class="endpoint-detail" hidden><td colspan="9"><div class="endpoint-detail-grid">
+    <section><h3>${esc(m.method || '')} ${esc(m.path || n.label)}</h3>
+      <p class="muted">${esc(m.service || '—')} · ${esc(m.subtype || 'подтип не задан')}</p>
+      <div class="badges"><span class="badge ${Map2D.cov(n)}">${pct(m.coverage)}</span>
+        <span class="badge">выполнено ${(m.executed || []).length} · пробелов ${(m.missing || []).length}</span>
+        ${m.runFailed ? `<span class="badge bad">есть падения ${num(m.runFailed)}</span>` : ''}</div>
+      <div class="row">
+        <button class="act sm" data-atlas-node="${esc(n.id)}">Открыть в Атласе</button>
+        <button class="act sm" data-export-node="${esc(n.id)}">Экспорт JSON</button>
+      </div></section>
+    <section><h4>Проверки</h4>
+      <div class="chips">${(m.executed || []).map((x) => `<span class="chip ok">✓ ${esc(x)}</span>`).join('')}
+        ${(m.missing || []).map((x) => `<span class="chip ghost">${esc(x)}</span>`).join('') ||
+          '<span class="muted">полного списка проверок нет</span>'}</div>
+      <p class="muted">${m.coverageRuns && m.coverageRuns.length
+        ? `Наблюдения из ${m.coverageRuns.length} прогонов; последний: ${esc(lastRun.suite || lastRun.id || '—')}`
+        : 'История прогонов пока не размечена'}</p></section>
+    <section><h4>Тесты и вызовы</h4>
+      ${tests.length ? tests.map((test) => `<button class="detail-link" data-run-q="${esc(test.nodeid)}">
+        ${esc(test.test || test.nodeid)} · ${esc(test.status || '—')}</button>`).join('')
+        : '<span class="muted">В текущем Allure вызовов нет</span>'}
+      ${m.observed && m.observed.length > tests.length
+        ? `<button class="detail-link" data-run-q="">все ${m.observed.length} — в прогоне</button>` : ''}</section>
+    <section><h4>Требования</h4>
+      ${requirements.length ? requirements.map((r) => `<button class="detail-link" data-req-open="${esc(r.id)}">
+        <code>${esc(r.id)}</code> ${esc(r.title)}</button>`).join('')
+        : '<span class="muted">Связанных требований не найдено</span>'}</section>
+  </div></td></tr>`;
+}
+
+function downloadJson(filename, kind, data) {
+  const payload = { schema: 'veha.export.v1', kind, generatedAt: new Date().toISOString(), data };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url; link.download = filename;
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function filterBar() {
@@ -324,7 +430,11 @@ function filterBar() {
  * разными они не были, просто разной подробности. */
 let mxMode = 'grid';           // grid | gaps
 function viewMethod() {
-  const sw = `<div class="chips pad-b">
+  const sw = `<div class="page-heading"><div><h1>Матрица проверок</h1>
+      <p>Ось A — тип операции и данные эндпоинта. Ось B — обязательные виды проверок:
+      успех, ошибки, права, контракт и граничные случаи. Ячейка показывает факт выполнения,
+      а не просто число вызовов.</p></div></div>
+    <div class="chips pad-b">
       <button class="chip ${mxMode === 'grid' ? 'on' : ''}" data-mxmode="grid">Матрица</button>
       <button class="chip ${mxMode === 'gaps' ? 'on' : ''}" data-mxmode="gaps">Пробелы</button>
     </div>`;
@@ -386,6 +496,7 @@ function runBar() {
       <span class="stat bad">failed <b>${num(r.failed)}</b></span>
       ${r.broken ? `<span class="stat bad">broken <b>${num(r.broken)}</b></span>` : ''}
       ${r.skipped ? `<span class="stat">skipped <b>${num(r.skipped)}</b></span>` : ''}
+      ${reportChip(r.report, r.suite)}
     </div>`;
 }
 
@@ -433,12 +544,12 @@ function failsBody() {
 let linkKind = '';
 /* Выведенные связи — сходство, а не поток: на карте их нет, здесь они рядом со
  * структурой, и набор выбирается тут же. */
-let linkSet = 'coverage';
+let linkSet = 'structure';
 let linkQ = '';
 function viewLinks() {
   const sets = g.edgeSets || {};
   const ds = linkSet;
-  const all = (sets.structure || []).concat(ds === 'tests' ? sets.tests || [] : sets.coverage || []);
+  const all = sets[ds] || [];
   const label = (id) => {
     const n = g.nodes.find((x) => x.id === id);
     return n ? n.label : id;
@@ -450,6 +561,8 @@ function viewLinks() {
     publish: 'публикует в топик', consume: 'читает из топика',
     writes: 'пишет в таблицу', reads: 'читает таблицу', storage: 'кладёт в хранилище',
   };
+  const EVIDENCE = { measured: 'снято на прогоне', declared: 'объявлено',
+                     inferred: 'выведено', probe: 'зонд' };
   const counts = {};
   all.forEach((e) => (counts[e.kind] = (counts[e.kind] || 0) + 1));
   const rows = all
@@ -457,12 +570,17 @@ function viewLinks() {
     .filter((e) => !linkQ || (label(e.source) + ' ' + label(e.target)).toLowerCase()
       .includes(linkQ.toLowerCase()))
     .sort((a, b) => (b.w || 0) - (a.w || 0));
+  const setButton = (key, text) => `<button class="chip ${ds === key ? 'on' : ''}"
+    data-lset="${key}">${text} <b>${(sets[key] || []).length}</b></button>`;
 
   return `<div class="chips pad-b">
-      <span class="muted" data-css="font-size:12.5px;margin-right:4px">Кроме структуры — сходство:</span>
-      <button class="chip ${ds === 'coverage' ? 'on' : ''}" data-lset="coverage">общие пробелы и подтип</button>
-      <button class="chip ${ds === 'tests' ? 'on' : ''}" data-lset="tests">общий тест и фича</button>
+      <span class="muted" data-css="font-size:12.5px;margin-right:4px">Тип набора:</span>
+      ${setButton('structure', 'Структура')}
+      ${setButton('coverage', 'Сходство: пробелы и подтип')}
+      ${setButton('tests', 'Сходство: общий тест и фича')}
     </div>
+    <div class="hint-row">Структура — направленные связи системы. Сходство — отдельный
+      выведенный набор, оно не рисуется на карте как поток. У каждой строки указано происхождение.</div>
     <div class="filters">
       <input type="search" data-lq value="${esc(linkQ)}" placeholder="узел в связи…">
       <div class="chips">
@@ -472,16 +590,21 @@ function viewLinks() {
             esc(KINDS[k] || k)} <b>${num(c)}</b></button>`).join('')}
       </div>
     </div>
-    <div class="tbl-wrap"><table class="tbl">
-      <thead><tr><th>Откуда</th><th>Куда</th><th>Связь</th><th>Вес</th></tr></thead>
-      <tbody>${rows.slice(0, 400).map((e) => `
-        <tr class="click" data-node="${esc(e.source)}">
-          <td class="path">${esc(label(e.source))}</td>
-          <td class="path">${esc(label(e.target))}</td>
+    <div class="tbl-wrap"><table class="tbl links-tbl">
+      <thead><tr><th>Откуда</th><th></th><th>Куда</th><th>Связь</th><th>Происхождение</th><th>Вес</th></tr></thead>
+      <tbody>${rows.slice(0, 400).map((e) => {
+        const evidence = ds === 'structure' ? Map2D.evidence(e) : 'inferred';
+        return `<tr>
+          <td class="path"><button class="link-node" data-node="${esc(e.source)}">${esc(label(e.source))}</button></td>
+          <td class="muted" aria-label="направление">→</td>
+          <td class="path"><button class="link-node" data-node="${esc(e.target)}">${esc(label(e.target))}</button></td>
           <td class="muted">${esc(KINDS[e.kind] || e.kind)}</td>
-          <td class="num">${num(e.w) || ''}</td></tr>`).join('')}</tbody>
+          <td><span class="evidence ev-${esc(evidence)}">${esc(EVIDENCE[evidence] || evidence)}</span></td>
+          <td class="num">${ds === 'structure' ? '—' : (num(e.w) || '')}</td></tr>`;
+      }).join('')}</tbody>
     </table>
     ${rows.length > 400 ? `<div class="muted pad">первые 400 из ${rows.length}</div>` : ''}
+    ${rows.length ? '' : '<div class="muted pad">в этом наборе связей нет</div>'}
     </div>`;
 }
 
@@ -533,65 +656,83 @@ function viewGaps() {
 /* ---------------------------------------------------------------- контракт */
 /* Что объявлено в OpenAPI против того, что видели на прогоне. Ценность именно
  * в разнице: объявленное и не тронутое, вызванное и не объявленное. */
+let contractQ = '', contractKind = 'all', contractOpen = '';
 function viewContract() {
   const c = g.contract || {};
   if (!c.operations) {
     return `<div class="pad muted">Контракт не снят: нет артефакта
-      <code>contract.openapi</code> агента partest-atlas (файл
-      <code>atlas/&lt;система&gt;/&lt;контур&gt;/openapi.json</code>) или он не прочитан —
-      причина в <code>/api/artifacts</code>.</div>`;
+      <code>contract.openapi</code> агента partest-atlas или он не прочитан.
+      Причина доступна в «Система → Источники».</div>`;
   }
   const codes = c.codes || {};
-  const unused = c.declaredUnused || [];
-  const missing = c.missingFromContract || [];
-  const byMethod = {};
-  missing.forEach((id) => {
-    const m = id.slice(4).split(' ')[0];
-    (byMethod[m] ||= []).push(id);
-  });
+  const unused = new Set(c.declaredUnused || []);
+  const missing = new Set(c.missingFromContract || []);
+  const rows = endpoints().filter((n) => (n.meta || {}).contract)
+    .filter((n) => contractKind === 'all'
+      || (contractKind === 'unused' && unused.has(n.id))
+      || (contractKind === 'missing' && missing.has(n.id))
+      || (contractKind === 'observed' && !unused.has(n.id)))
+    .filter((n) => !contractQ || `${n.meta.method} ${n.meta.path} ${n.meta.service || ''}`
+      .toLowerCase().includes(contractQ.toLowerCase()));
 
-  return `<div class="cols">
-      <section class="win">
-        <h3>Контракт</h3>
-        <table class="mini"><tbody>
-          <tr><td>операций</td><td class="num">${num(c.operations)}</td></tr>
-          <tr><td>объявлены, но за прогон не вызывались</td>
-            <td class="num warn">${unused.length}</td></tr>
-          <tr><td>вызывались, но не объявлены</td>
-            <td class="num bad">${missing.length}</td></tr>
-        </tbody></table>
-        <div class="req-path">${esc(c.source || '')}</div>
-      </section>
-      <section class="win">
-        <h3>Коды ответов</h3>
-        ${codes.systemic ? `<div class="hint-row"><b>Контракт объявляет только
-          успешный код.</b> Каждая из ${num(c.operations)} операций несёт ровно один
-          код, ошибочных (4xx/5xx) не объявлено нигде. Поэтому «тест ждал код,
-          которого нет в контракте» верно почти везде — это один системный
-          факт, а не сотня находок, и в списке ниже он не повторяется.</div>`
-          : '<div class="hint-row">Коды по контракту:</div>'}
+  return `<div class="page-heading"><div><h1>Контракт OpenAPI</h1>
+      <p>${num(c.operations)} операций · ${unused.size} объявлены, но не вызывались ·
+        ${missing.size} вызывались вне контракта</p></div></div>
+    <div class="cols">
+      <section class="win"><h3>Коды ответов</h3>
+        ${codes.systemic ? `<p class="hint-row">Контракт объявляет только успешный код:
+          ошибочных 4xx/5xx нет ни у одной из ${num(c.operations)} операций.</p>`
+          : '<p class="hint-row">Коды по контракту:</p>'}
         <div class="chips">${Object.entries(codes.declared || {}).map(([k, v]) =>
-          `<span class="chip">${esc(k)} <b>${num(v)}</b></span>`).join('')}</div>
-      </section>
-      <section class="win">
-        <h3>Как читать</h3>
-        <div class="hint-row">Описаний в этом контракте нет ни у одной операции
-          — Spring их не аннотирует, поэтому «как должно работать» приходит из
-          спецификаций аналитики, а не отсюда. Отсюда приходят: контроллер,
-          обязательные поля тела, параметры и объявленные коды.</div>
-      </section>
+          `<span class="chip">${esc(k)} <b>${num(v)}</b></span>`).join('')}</div></section>
+      <section class="win"><h3>Как читать</h3>
+        <p class="hint-row">Сравнивайте контракт с фактическими вызовами. Откройте операцию,
+          чтобы увидеть контроллер, параметры, тело и коды; переход в Атлас — только действие.</p>
+        <div class="req-path">${esc(c.source || '')}</div></section>
     </div>
-    ${unused.length ? `<section class="win">
-      <h3>Объявлены, но за прогон не вызывались <span class="chip warn">${unused.length}</span></h3>
-      <div class="chips">${unused.map((id) =>
-        `<button class="chip" data-node="${esc(id)}">${esc(id.slice(4))}</button>`).join('')}</div>
-    </section>` : ''}
-    <div class="gaps">${Object.entries(byMethod).sort().map(([m, ids]) => `
-      <section class="win">
-        <h3>Не объявлены в контракте · ${esc(m)} <span class="chip bad">${ids.length}</span></h3>
-        <div class="chips">${ids.map((id) =>
-          `<button class="chip bad" data-node="${esc(id)}">${esc(id.slice(4 + m.length + 1))}</button>`).join('')}</div>
-      </section>`).join('')}</div>`;
+    <div class="filters">
+      <input type="search" data-contract-q value="${esc(contractQ)}" placeholder="метод, путь или сервис…">
+      ${[['all', 'все'], ['observed', 'вызывались'], ['unused', 'не вызывались'], ['missing', 'вне контракта']]
+        .map(([key, label]) => `<button class="chip ${contractKind === key ? 'on' : ''}"
+          data-contract-kind="${key}">${label}</button>`).join('')}
+      <span class="muted">${rows.length} операций</span>
+    </div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr>
+      <th>Метод</th><th>Путь</th><th>Сервис</th><th>Статус</th><th>Контроллер</th><th>Коды</th>
+    </tr></thead><tbody>${rows.slice(0, 300).map((n) => {
+      const m = n.meta, contract = m.contract || {};
+      return `<tr class="click" data-contract="${esc(n.id)}">
+        <td><span class="m m-${esc((m.method || '').toLowerCase())}">${esc(m.method || '')}</span></td>
+        <td class="path">${esc(m.path || n.label)}</td>
+        <td>${esc(m.service || '—')}</td>
+        <td>${missing.has(n.id) ? '<span class="chip bad">вне контракта</span>'
+          : unused.has(n.id) ? '<span class="chip warn">не вызывался</span>'
+          : '<span class="chip ok">вызывался</span>'}</td>
+        <td class="muted">${esc(contract.operationId || '—')}</td>
+        <td class="muted">${(contract.responses || []).map((r) => esc(r)).join(', ') || '—'}</td>
+      </tr>${contractOpen === n.id ? contractDetail(n) : ''}`;
+    }).join('')}</tbody></table>
+    ${rows.length > 300 ? `<div class="muted pad">показаны первые 300 из ${rows.length}</div>` : ''}
+    ${rows.length ? '' : '<div class="muted pad">под фильтр ничего не подошло</div>'}</div>`;
+}
+
+function contractDetail(n) {
+  const contract = n.meta.contract || {};
+  return `<tr class="endpoint-detail"><td colspan="6"><div class="endpoint-detail-grid">
+    <section><h3>${esc(n.meta.method)} ${esc(n.meta.path)}</h3>
+      <p class="muted">${esc(contract.operationId || 'операция без id')}</p>
+      <div class="chips">${(contract.tags || []).map((tag) => `<span class="chip">${esc(tag)}</span>`).join('')}
+        ${contract.deprecated ? '<span class="chip bad">deprecated</span>' : ''}</div>
+      <button class="act sm" data-atlas-node="${esc(n.id)}">Открыть в Атласе</button></section>
+    <section><h4>Параметры и тело</h4>
+      <div class="chips">${(contract.params || []).map((p) => `<span class="chip">${esc(p)}</span>`).join('') ||
+        '<span class="muted">параметры не описаны</span>'}</div>
+      ${contract.body ? `<pre class="attach">${esc(JSON.stringify(contract.body, null, 2))}</pre>`
+        : '<p class="muted">Тело запроса не описано</p>'}</section>
+    <section><h4>Ответы</h4>
+      <div class="chips">${(contract.responses || []).map((code) => `<span class="chip">${esc(code)}</span>`).join('') ||
+        '<span class="muted">коды не описаны</span>'}</div></section>
+  </div></td></tr>`;
 }
 
 /* -------------------------------------------------------------- требования */
@@ -615,9 +756,8 @@ function viewSpecs() {
   const all = sp.requirements;
   if (!all.length) {
     return `<div class="pad muted">Требования не собраны: нет артефакта
-      <code>specs.requirements</code> агента partest-atlas (сборщик разбирает
-      спецификации из секции <code>specs</code> в <code>atlas.yaml</code>) или он не
-      прочитан — причина в <code>/api/artifacts</code>.</div>`;
+      <code>specs.requirements</code> агента partest-atlas или он не прочитан.
+      Причина доступна в «Система → Источники».</div>`;
   }
   const list = all.filter((r) => {
     if (SP.how && r.how !== SP.how) return false;
@@ -628,68 +768,59 @@ function viewSpecs() {
     }
     return true;
   });
-
-  const cnt = {};
-  all.forEach((r) => (cnt[r.how] = (cnt[r.how] || 0) + 1));
+  const selected = all.find((r) => r.id === SP.open) || list[0];
   const sources = [...new Set(all.map((r) => r.source))];
   const missing = [...new Set(all.flatMap((r) => r.missingApi || []))].sort();
+  const linked = all.filter((r) => num(r.testCount) > 0).length;
 
-  return `<div class="cols">
-      <section class="win">
-        <h3>Чем проверено</h3>
-        <table class="mini"><tbody>${Object.keys(HOW).map((k) => `
-          <tr class="click" data-sp="how" data-val="${k}">
-            <td>${HOW[k][0]}</td>
-            <td class="num ${HOW[k][1]}">${cnt[k] || 0}</td></tr>`).join('')}
-          <tr class="click" data-sp="how" data-val=""><td class="muted">всё</td>
-            <td class="num">${all.length}</td></tr></tbody></table>
-      </section>
-      <section class="win">
-        <h3>Спецификация против реализации <span class="chip bad">${missing.length}</span></h3>
-        <div class="hint-row">Пути, которые описаны в документе, но которых нет
-          среди известных атласу эндпоинтов (coverage.json, прогон Allure,
-          карта интеграций). Либо не реализовано, либо реализовано иначе —
-          и то и другое стоит вопроса аналитику.</div>
-        <div class="chips">${missing.slice(0, 24).map((p) =>
-          `<span class="chip bad">${esc(p)}</span>`).join('')}
-          ${missing.length > 24 ? `<span class="muted">и ещё ${missing.length - 24}</span>` : ''}
-        </div>
-      </section>
-      <section class="win">
-        <h3>Как читать</h3>
-        <div class="hint-row">«Прямая ссылка» — тест сам сослался на требование
-          (<code>@allure.link("REQ-6.5")</code>). Остальное выведено: по
-          эндпоинту из текста, по задетой таблице, по совпадению фичи. Это
-          догадки, и они помечены как догадки. Непроверенное требование —
-          такой же пробел, как недостающий TC.</div>
-      </section>
-    </div>
+  return `<div class="page-heading"><div><h1>Требования</h1>
+      <p>${all.length} требований · ${linked} связаны с тестами · ${all.length - linked}
+        требуют разбора · ${missing.length} путей не найдено в реализации</p></div>
+      ${selected ? `<button class="act sm" data-export-req="${esc(selected.id)}">Экспорт требования</button>` : ''}</div>
     <div class="filters">
-      <input data-sp="q" value="${esc(SP.q)}" placeholder="поиск по требованиям">
+      <input data-sp="q" value="${esc(SP.q)}" placeholder="id, название или текст требования">
+      <select data-sp="how"><option value="">любая проверка</option>
+        ${Object.entries(HOW).map(([key, value]) => `<option value="${key}" ${
+          SP.how === key ? 'selected' : ''}>${esc(value[0])}</option>`).join('')}
+      </select>
       <select data-sp="src"><option value="">все документы</option>
         ${sources.map((s) => `<option ${SP.src === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
       </select>
       <span class="muted">${list.length} из ${all.length}</span>
     </div>
-    <div class="gaps">${list.slice(0, 200).map((r) => {
-      const [word, cls] = HOW[r.how] || HOW.none;
-      const open = SP.open === r.id;
-      return `<section class="win">
-        <h3><button class="req-id" data-sp-open="${esc(r.id)}">${esc(r.id)}</button>
-          ${esc(r.title)} <span class="chip ${cls}">${word}</span>
-          ${r.testCount ? `<span class="chip">тестов ${num(r.testCount)}</span>` : ''}</h3>
-        <div class="req-path">${esc(r.path.join(' / '))} · ${esc(r.source)}</div>
-        ${open ? `<pre class="req-text">${esc(r.lead.slice(0, 4000))}</pre>` : ''}
-        ${r.nodes.length ? `<div class="chips">${r.nodes.map((id) =>
-          `<button class="chip" data-node="${esc(id)}">${esc(nodeLabel(id))}</button>`).join('')}</div>` : ''}
-        ${(r.missingApi || []).length ? `<div class="chips">${r.missingApi.map((p) =>
-          `<span class="chip bad" title="в реализации не найден">${esc(p)}</span>`).join('')}</div>` : ''}
-        ${open && r.tests.length ? `<div class="chips">${r.tests.slice(0, 30).map((t) =>
-          `<button class="chip ${t.status === 'passed' ? 'ok' : t.status ? 'bad' : ''}"
-            data-req-test="${esc(t.file || '')}" title="${esc((HOW[t.how] || [])[0] || t.how)}">${
-            esc(t.name)}</button>`).join('')}</div>` : ''}
-      </section>`;
-    }).join('')}</div>`;
+    <div class="spec-layout">
+      <div class="spec-list" role="list" aria-label="Список требований">${list.slice(0, 200).map((r) => {
+        const [word, cls] = HOW[r.how] || HOW.none;
+        return `<button class="spec-row ${selected && selected.id === r.id ? 'on' : ''}" data-sp-open="${esc(r.id)}" role="listitem">
+          <span><code>${esc(r.id)}</code><strong>${esc(r.title)}</strong>
+            <small>${esc(r.source)} · ${esc(r.path.join(' / '))}</small></span>
+          <span class="chip ${cls}">${esc(word)}</span></button>`;
+      }).join('') || '<div class="pad muted">под фильтр ничего не подошло</div>'}</div>
+      <div class="spec-detail">${selected ? requirementDetail(selected) : ''}</div>
+    </div>`;
+}
+
+function requirementDetail(r) {
+  const [word, cls] = HOW[r.how] || HOW.none;
+  return `<article class="spec-article"><div class="spec-article-head">
+      <div><code>${esc(r.id)}</code><h2>${esc(r.title)}</h2></div>
+      <span class="chip ${cls}">${esc(word)}</span></div>
+    <p class="muted">${esc(r.source)} · ${esc(r.path.join(' / '))} · ${num(r.chars)} символов</p>
+    <div class="spec-article-body"><pre class="req-text">${esc(r.lead)}</pre></div>
+    <section><h3>Связанные тесты <span class="chip">${num(r.testCount)}</span></h3>
+      ${(r.tests || []).length ? `<div class="chips">${r.tests.map((t) =>
+        `<button class="chip ${t.status === 'passed' ? 'ok' : t.status ? 'bad' : ''}"
+          data-req-test="${esc(t.file || '')}" title="${esc((HOW[t.how] || [])[0] || t.how)}">
+          ${esc(t.name)}</button>`).join('')}</div>`
+        : '<p class="muted">В выбранном прогоне связанных тестов нет</p>'}</section>
+    <section><h3>Узлы Атласа</h3>
+      ${(r.nodes || []).length ? `<div class="chips">${r.nodes.map((id) =>
+        `<button class="chip" data-atlas-node="${esc(id)}">${esc(nodeLabel(id))}</button>`).join('')}</div>`
+        : '<p class="muted">Связей с узлами нет</p>'}</section>
+    ${(r.missingApi || []).length ? `<section><h3>Нет в реализации</h3>
+      <div class="chips">${r.missingApi.map((p) => `<span class="chip bad">${esc(p)}</span>`).join('')}</div>
+      <p class="muted">Путь описан в документе, но не найден среди известных Атласу эндпоинтов.</p></section>` : ''}
+  </article>`;
 }
 
 let _labels = null;
@@ -720,7 +851,10 @@ function viewSchema() {
   const eff = {};
   ((g.dbEffects) || []).forEach((e) => { eff[e.table] = (eff[e.table] || 0) + 1; });
 
-  return `<div class="filters">
+  return `<div class="page-heading"><div><h1>Данные и схема</h1>
+      <p>Таблицы, колонки, первичные и внешние ключи, приблизительный размер и
+        фактические эффекты тестов. Это снимок схемы, а не прямое подключение к базе.</p></div></div>
+    <div class="filters">
       <input type="search" data-f="q" value="${esc(F.q)}" placeholder="таблица или поле…">
       <span class="muted">${esc(db.label)} · таблиц ${(db.tables || []).length}
         · колонок ${num((g.db.stats || {}).columns) || '—'}
@@ -744,6 +878,7 @@ function renderTableCard(t) {
     o.columns.forEach((c) => {
       if (c.fk && c.fk.table === t.name) refs.push(`${o.name}.${c.name}`);
     }));
+  const effects = (g.dbEffects || []).filter((e) => e.table === t.name);
   return `<section class="win">
       <h3>${esc(t.schema)}.${esc(t.name)}
         <span class="chip">${t.rows == null ? '—' : '≈' + num(t.rows) + ' строк'}</span></h3>
@@ -756,12 +891,20 @@ function renderTableCard(t) {
         <td class="muted">${c.fk ? `→ ${esc(c.fk.table)}.${esc(c.fk.column)}
           <span class="chip">${esc(c.fk.onDelete)}</span>` : ''}</td>
       </tr>`).join('')}</table>
+      <div data-css="margin-top:10px"><h3>Эффекты тестов (${effects.length})</h3>
+        ${effects.length ? effects.slice(0, 8).map((effect) => `<div class="row">
+          <button class="detail-link" data-run-q="${esc(effect.nodeid || '')}">${esc(effect.nodeid || '—')}</button>
+          <span class="chip">${esc(effect.phase || 'call')}</span>
+          <span class="chip ok">+${num(effect.insert)}</span><span class="chip">~${num(effect.update)}</span>
+          <span class="chip bad">−${num(effect.delete)}</span></div>`).join('')
+          : '<p class="muted">Тестовые эффекты этой таблицы не зафиксированы</p>'}
+      </div>
       ${refs.length ? `<div data-css="margin-top:9px">
         <h3>На неё ссылаются (${refs.length})</h3>
         <div class="chips">${refs.slice(0, 24).map((r) =>
           `<span class="chip">${esc(r)}</span>`).join('')}</div></div>` : ''}
       <div class="row" data-css="margin-top:10px">
-        <button class="act sm" data-node="store:${esc(t.name)}">Показать на карте</button>
+        <button class="act sm" data-atlas-node="store:${esc(t.name)}">Показать в Атласе</button>
       </div>
     </section>`;
 }
@@ -846,12 +989,22 @@ async function loadMoreLog() {
  * (request/response, лог, скриншот) — без запуска allure serve. */
 const RS = { status: '', q: '', tests: [], total: 0, loaded: false,
              open: null, detail: null, att: null, attName: '', groupBy: 'feature',
-             mode: 'fails', run: '', error: '',
+             slowMs: 0, hasAttachments: false, sort: 'status', collapsed: new Set(),
+             mode: 'tests', run: '', error: '',
              runRequest: 0, testsRequest: 0, detailRequest: 0, attachmentRequest: 0 };
+const CS = { status: '', q: '', suite: '', items: [], suites: [], summary: {}, total: 0,
+             offset: 0, limit: 100, truncated: false, loaded: false, loading: false,
+             error: '', request: 0, detailRequest: 0, attachmentRequest: 0,
+             open: '', run: '', detail: null, att: null, attName: '' };
+let caseSearchTimer = 0;
+
 /* atlas.js и этот файл имеют разные области видимости: состояние прогона и ошибку
  * refresh передаём только через явный мост, без обращения к приватным RS/openTab снаружи. */
 window.vehaDock = {
   selectedRun: () => RS.run,
+  selectRun: (run) => selectRun(run),
+  openCase: (file, run) => openCase(file, run),
+  rerunFromDock: (btn, nodeid) => rerunFromDock(btn, nodeid),
   refreshError(error) {
     RS.loaded = true;
     RS.error = 'данные не обновлены: ' + error;
@@ -872,47 +1025,93 @@ function viewRun() {
   return runBar() + sw + error + (mode === 'tests' ? reportBody() : failsBody());
 }
 
+function reportGroupKey(t) {
+  if (RS.groupBy === 'status') return t.status || 'unknown';
+  if (RS.groupBy === 'file') return String(t.nodeid || t.file || '—').split('::')[0] || '—';
+  if (RS.groupBy === 'parentSuite') return t.parentSuite || '—';
+  return t.feature || t.parentSuite || '—';
+}
+
+function reportFilteredTests() {
+  const q = (RS.q || '').trim().toLowerCase();
+  const slow = Number(RS.slowMs) || 0;
+  const rows = RS.tests.filter((t) => {
+    const bad = t.status === 'failed' || t.status === 'broken';
+    if (RS.status === 'issues' ? !bad : (RS.status && t.status !== RS.status)) return false;
+    if (slow && Number(t.ms || 0) < slow) return false;
+    if (RS.hasAttachments && !(t.attachments || []).length) return false;
+    if (q) {
+      const hay = `${t.name || ''} ${t.nodeid || ''} ${t.feature || ''} ${t.parentSuite || ''} ${t.file || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const rank = { failed: 0, broken: 1, skipped: 2, passed: 3 };
+  rows.sort((a, b) => {
+    if (RS.sort === 'duration') return Number(b.ms || 0) - Number(a.ms || 0);
+    if (RS.sort === 'name') return String(a.name || '').localeCompare(String(b.name || ''));
+    if (RS.sort === 'feature') return reportGroupKey(a).localeCompare(reportGroupKey(b));
+    return (rank[a.status] ?? 4) - (rank[b.status] ?? 4)
+      || Number(b.ms || 0) - Number(a.ms || 0);
+  });
+  return rows;
+}
+
 function reportBody() {
   if (!RS.loaded) { loadTests(); return '<div class="pad muted">читаю allure-results…</div>'; }
 
+  const rows = reportFilteredTests();
   const groups = {};
-  RS.tests.forEach((t) => {
-    const k = RS.groupBy === 'feature' ? (t.feature || t.parentSuite || '—')
-      : (RS.groupBy === 'status' ? t.status : (t.parentSuite || '—'));
-    (groups[k] ||= []).push(t);
+  rows.forEach((t) => (groups[reportGroupKey(t)] ||= []).push(t));
+  const keys = Object.keys(groups).sort((a, b) => {
+    const badA = groups[a].filter((t) => t.status === 'failed' || t.status === 'broken').length;
+    const badB = groups[b].filter((t) => t.status === 'failed' || t.status === 'broken').length;
+    return badB - badA || groups[b].length - groups[a].length || a.localeCompare(b);
   });
-  const keys = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
   const bad = (t) => t.status === 'failed' || t.status === 'broken';
 
   return `<div class="filters">
-      ${['', 'failed', 'broken', 'passed', 'skipped'].map((st) =>
-        `<button class="chip ${RS.status === st ? 'on' : ''}" data-rst="${st}">${
-          st || 'все'}</button>`).join('')}
+      ${[['', 'все'], ['issues', 'проблемы'], ['failed', 'failed'], ['broken', 'broken'],
+        ['passed', 'passed'], ['skipped', 'skipped']].map(([st, label]) =>
+        `<button class="chip ${RS.status === st ? 'on' : ''}" data-rst="${st}">${label}</button>`).join('')}
       <input type="search" data-rq value="${esc(RS.q)}" placeholder="тест, фича, nodeid…">
+      <label class="muted">медленнее, мс <input type="number" data-slowms min="0" step="50"
+        value="${num(RS.slowMs) || 0}" title="0 — без ограничения"></label>
+      <label class="check"><input type="checkbox" data-attachments ${RS.hasAttachments ? 'checked' : ''}>
+        с вложениями</label>
       <span class="muted">группировка:</span>
-      ${[['feature', 'по фиче'], ['parentSuite', 'по модулю'], ['status', 'по статусу']]
+      ${[['feature', 'по фиче'], ['parentSuite', 'по модулю'], ['file', 'по файлу'], ['status', 'по статусу']]
         .map(([k, l]) => `<button class="chip ${RS.groupBy === k ? 'on' : ''}"
           data-rgb="${k}">${l}</button>`).join('')}
-      <span class="muted">${RS.tests.length} из ${RS.total}</span>
+      <select data-rsort aria-label="Сортировка тестов">
+        ${[['status', 'сначала проблемы'], ['duration', 'сначала долгие'],
+          ['feature', 'по разделу'], ['name', 'по имени']].map(([k, l]) =>
+          `<option value="${k}" ${RS.sort === k ? 'selected' : ''}>${l}</option>`).join('')}
+      </select>
+      <span class="muted">${rows.length} из ${RS.total}</span>
     </div>
     <div class="report">
-      <div class="rep-list">${keys.map((k) => `
-        <div class="rep-grp">${esc(k)} <span class="chip">${groups[k].length}</span></div>
-        ${groups[k].map((t) => `
+      <div class="rep-list">${keys.map((k) => {
+        const collapsed = RS.collapsed.has(k);
+        const badCount = groups[k].filter(bad).length;
+        return `<button class="rep-grp" data-rgroup="${esc(k)}" aria-expanded="${!collapsed}">
+          <span>${collapsed ? '▸' : '▾'} ${esc(k)}</span>
+          <span class="chip">${badCount ? `${badCount} проблем · ` : ''}${groups[k].length}</span></button>
+        ${collapsed ? '' : groups[k].map((t) => `
           <div class="rep-row ${RS.open === t.file ? 'on' : ''} ${bad(t) ? 'bad' : ''}"
                data-test="${esc(t.file)}">
             <span class="st st-${esc(t.status)}"></span>
             <span class="nm">${esc(t.name)}</span>
             <span class="muted">${t.ms ? Math.round(t.ms) + ' мс' : ''}</span>
-          </div>`).join('')}`).join('')
-        || '<div class="pad muted">под фильтр ничего не подошло</div>'}</div>
+          </div>`).join('')}`;
+      }).join('') || '<div class="pad muted">под фильтр ничего не подошло</div>'}</div>
       <div class="rep-detail">${RS.detail ? renderTestDetail() :
         '<div class="pad muted">выберите тест слева</div>'}</div>
     </div>`;
 }
 
-function renderTestDetail() {
-  const d = RS.detail;
+function renderTestDetail(detail = RS.detail, attachment = RS.att, attachmentName = RS.attName) {
+  const d = detail;
   const t = d.test;
   const sd = d.statusDetails || {};
   const stepRows = [];
@@ -954,15 +1153,113 @@ function renderTestDetail() {
         </div>`).join('') || '<div class="muted">шагов нет</div>'}</div>
     </section>
 
-    ${RS.att ? `<section class="win">
-      <h3>${esc(RS.attName)} <span class="chip">${RS.att.size} б</span></h3>
-      ${RS.att.image ? `<img class="shot" src="${esc(RS.att.image)}" alt="">`
-        : `<pre class="attach">${esc(RS.att.text || '')}</pre>`}
+    ${attachment ? `<section class="win">
+      <h3>${esc(attachmentName)} <span class="chip">${attachment.size} б</span></h3>
+      ${attachment.image ? `<img class="shot" src="${esc(attachment.image)}" alt="">`
+        : `<pre class="attach">${esc(attachment.text || '')}</pre>`}
     </section>` : ''}
 
     <div class="row" data-css="margin-top:8px">
+      <button class="act sm" data-export-test="${esc(t.file || '')}">Экспорт теста JSON</button>
       ${rerunButton(t.nodeid)}
     </div>`;
+}
+
+/* ------------------------------------------------------------- тест-кейсы */
+function viewCases() {
+  if (!CS.loaded && !CS.loading) loadTestCases();
+  const summary = CS.summary || {};
+  const rows = CS.items.map((item) => {
+    const bad = item.status === 'failed' || item.status === 'broken';
+    return `<div class="rep-row case-row ${CS.open === item.file && CS.run === item.runKey ? 'on' : ''} ${bad ? 'bad' : ''}"
+      data-case-open="${esc(item.file)}" data-case-run="${esc(item.runKey)}">
+      <span class="st st-${esc(item.status)}"></span>
+      <span class="nm"><strong>${esc(item.name)}</strong>
+        <small>${esc(item.suiteLabel || item.suite)} · ${esc(window.vehaDashboard.dateText(item.observedAt))}</small>
+        <small class="nodeid">${esc(item.nodeid)}</small></span>
+      <span class="muted">${item.ms ? Math.round(item.ms) + ' мс' : ''}</span>
+      ${item.attachmentCount ? `<span class="chip">${num(item.attachmentCount)} влож.</span>` : ''}
+    </div>`;
+  }).join('');
+  return `<div class="page-heading"><div><h1>Тест-кейсы</h1>
+      <p>Последнее известное состояние каждого variant по сохранённым опубликованным прогонам
+        и текущему raw. Ручной перезапуск попадает сюда из текущего raw.</p></div></div>
+    <div class="filters">
+      ${[['', 'все'], ['issues', 'актуальные баги'], ['failed', 'failed'], ['broken', 'broken'],
+        ['passed', 'passed'], ['skipped', 'skipped']].map(([status, label]) =>
+        `<button class="chip ${CS.status === status ? 'on' : ''}" data-case-status="${status}">${label}</button>`).join('')}
+      <input type="search" data-case-q value="${esc(CS.q)}" placeholder="тест, фича, nodeid…">
+      <select data-case-suite aria-label="Набор тестов"><option value="">все наборы</option>
+        ${CS.suites.map((item) => `<option value="${esc(item.key)}" ${CS.suite === item.key ? 'selected' : ''}>${
+          esc(item.label || item.key)}</option>`).join('')}</select>
+      <span class="muted">${num(CS.total)} из ${num(summary.total)} · источников ${num(summary.runCount)}</span>
+    </div>
+    <div class="home-context-note">Это не оценка удалённой истории: реестр ограничен доступными
+      saved runs и текущим raw. Статус относится к последнему наблюдению именно этого кейса.</div>
+    ${CS.error ? `<div class="warn" role="alert">${esc(CS.error)}</div>` : ''}
+    <div class="report case-catalog">
+      <div class="rep-list">${CS.loading ? '<div class="pad muted">обновляю реестр…</div>' : ''}
+        ${rows || (!CS.loading ? '<div class="pad muted">тест-кейсов в этом срезе нет</div>' : '')}
+        <div class="row pad"><button class="act sm" data-case-page="-1" ${CS.offset ? '' : 'disabled'}>← Новее</button>
+          <button class="act sm" data-case-page="1" ${CS.truncated ? '' : 'disabled'}>Ещё →</button>
+          <span class="muted">${CS.total ? `${CS.offset + 1}–${CS.offset + CS.items.length} из ${CS.total}` : ''}</span></div>
+      </div>
+      <div class="rep-detail">${CS.detail ? renderTestDetail(CS.detail, CS.att, CS.attName)
+        : '<div class="pad muted">Выберите кейс: справа будут шаги, вложения и перезапуск.</div>'}</div>
+    </div>`;
+}
+
+async function loadTestCases() {
+  const request = ++CS.request;
+  CS.loading = true; CS.error = '';
+  if (tab === 'cases') render();
+  try {
+    const payload = await window.vehaApi.testCases(
+      CS.status, CS.q, CS.suite, CS.limit, CS.offset);
+    if (request !== CS.request) return;
+    Object.assign(CS, payload, { loaded: true, loading: false });
+  } catch (error) {
+    if (request !== CS.request) return;
+    CS.loading = false; CS.loaded = true; CS.error = 'Реестр не прочитан: ' + error;
+  }
+  if (tab === 'cases') render();
+}
+
+async function openCase(file, run) {
+  if (!file) return;
+  const request = ++CS.detailRequest;
+  CS.open = file; CS.run = run || ''; CS.detail = null; CS.att = null; CS.error = '';
+  CS.attachmentRequest += 1;
+  go('cases');
+  try {
+    const detail = await window.vehaApi.test(file, CS.run);
+    if (request !== CS.detailRequest || CS.open !== file || CS.run !== (run || '')) return;
+    CS.detail = detail;
+  } catch (error) {
+    if (request !== CS.detailRequest) return;
+    CS.error = 'Тест-кейс не открыт: ' + error;
+  }
+  if (tab === 'cases') render();
+}
+
+async function openCaseAttachment(source, name) {
+  const request = ++CS.attachmentRequest;
+  const test = CS.open, run = CS.run;
+  CS.att = null; CS.attName = name; CS.error = '';
+  try {
+    if (source.endsWith('.png')) {
+      CS.att = { size: 0, image: window.vehaApi.attachmentImage(source, run) };
+    } else {
+      const attachment = await window.vehaApi.attachment(source, run);
+      if (request !== CS.attachmentRequest || CS.open !== test || CS.run !== run) return;
+      CS.att = attachment;
+    }
+  } catch (error) {
+    if (request !== CS.attachmentRequest) return;
+    CS.att = { text: 'не прочитать: ' + error, size: 0 };
+    CS.error = 'Вложение не открыто: ' + error;
+  }
+  if (tab === 'cases') render();
 }
 
 async function selectRun(run) {
@@ -975,6 +1272,7 @@ async function selectRun(run) {
     // интерфейс наполовину переключённым на несуществующий прогон.
     RS.run = run; RS.loaded = false; RS.tests = []; RS.total = 0;
     RS.open = null; RS.detail = null;
+    RS.collapsed.clear();
     RS.att = null; RS.attName = '';
     RS.testsRequest += 1; RS.detailRequest += 1; RS.attachmentRequest += 1;
     g = { ...g, ...selected };
@@ -987,7 +1285,8 @@ async function selectRun(run) {
 
 async function loadTests() {
   const request = ++RS.testsRequest;
-  const status = RS.status, q = RS.q, run = RS.run;
+  // Точный статус и поиск фильтрует и сервер; «проблемы» — объединение на клиенте.
+  const status = RS.status === 'issues' ? '' : RS.status, q = RS.q, run = RS.run;
   RS.loaded = true;
   RS.error = '';
   try {
@@ -1061,6 +1360,11 @@ function viewLive() {
   // наборы и история нужны для кнопки «прогнать» у МР
   if (!RN.loaded) loadRunner();
   const c = LV.containers, m = LV.mrs;
+  const stale = [c, m].find((item) => item && item.stale);
+  const staleBlock = stale ? `<div class="warn" role="alert"><b>Данные не Live.</b>
+    ${esc(stale.staleReason || 'источник недоступен')}<br>
+    Показано последнее валидное поколение <code>${esc(stale.generation || '—')}</code>
+    от ${esc(stale.at || 'время неизвестно')}. Это не утверждение, что контейнеры упали.</div>` : '';
 
   const cState = (x) => x.down ? 'bad' : (x.restarting ? 'warn' : 'ok');
   const containersBlock = !c ? '<div class="pad muted">читаю снимок контейнеров…</div>'
@@ -1128,7 +1432,7 @@ function viewLive() {
           <th>Дата</th><th>Проверка</th><th></th></tr></thead>
         <tbody>${m.mrs.map(mrRow).join('')}</tbody></table></div>`));
 
-  return `<div class="filters">${OFF ? `<div class="warn">Снимок стенда на момент сборки
+  return staleBlock + `<div class="filters">${OFF ? `<div class="warn">Снимок стенда на момент сборки
       демо — только чтение. Опрос стенда, лог контейнера в реальном времени, прогон и
       отметки merge request'ов — ${window.vehaApi.OFFLINE}: им нужен сервер veha.</div>` : `
       <button class="act" data-live-reload>Обновить сейчас</button>
@@ -1153,7 +1457,9 @@ function viewLive() {
     </div>
     ${LV.logs ? `<section class="win">
       <h3>Лог контейнера ${esc(LV.logOf)}
+        ${LV.logs.stale ? '<span class="chip warn">не Live</span>' : ''}
         ${LV.logs.errorCount ? `<span class="chip bad">${LV.logs.errorCount} ошибок</span>` : ''}</h3>
+      ${LV.logs.staleReason ? `<p class="warn">${esc(LV.logs.staleReason)}</p>` : ''}
       <pre class="logview">${(LV.logs.lines || []).map((l) =>
         `<span class="${/error|exception|fatal/i.test(l) ? 'err' : ''}">${esc(l)}</span>`)
         .join('\n') || esc(LV.logs.note || 'пусто')}</pre>
@@ -1220,16 +1526,67 @@ async function loadContainerLog(cid) {
 /* Запуск наборов прямо из атласа. Прогресс читается из вывода pytest, поэтому
  * визуал может отставать на секунду — тесты от этого не страдают. */
 const RN = { suites: [], history: [], trend: [], trendSeries: [], run: null,
-             historyState: null, historyWrite: null,
+             historyState: null, historyWrite: null, chain: null,
+             queue: [], expanded: new Set(),
              busy: false, loaded: false, poll: 0, note: '' };
 
 const REPORT_LABELS = { not_run: 'не запущен', running: 'собирается', no_results: 'нет результатов',
                         published: 'опубликован', failed: 'ошибка', rotation_failed: 'ошибка ротации' };
-function reportChip(report) {
+function allureUrl(report, suite) {
+  if (!report || report.status !== 'published' || !report.snapshot || !suite) return '';
+  return `/allure/${encodeURIComponent(suite)}/${encodeURIComponent(report.snapshot)}/index.html`;
+}
+function reportChip(report, suite) {
   if (!report || !report.status) return '';
   const bad = report.status === 'failed' || report.status === 'rotation_failed';
   const ok = report.status === 'published';
-  return `<span class="chip ${bad ? 'bad' : (ok ? 'ok' : '')}" title="${esc(report.error || '')}">Allure: ${esc(REPORT_LABELS[report.status] || report.status)}</span>`;
+  const url = allureUrl(report, suite);
+  const label = `Allure: ${REPORT_LABELS[report.status] || report.status}`;
+  return url
+    ? `<a class="chip ${ok ? 'ok' : ''}" href="${esc(url)}" target="_blank" rel="noopener" title="Открыть опубликованный отчёт">${esc(label)}</a>`
+    : `<span class="chip ${bad ? 'bad' : (ok ? 'ok' : '')}" title="${esc(report.error || 'отчёт не опубликован')}">${esc(label)}</span>`;
+}
+
+function chainBuilder() {
+  const OFF = window.vehaApi.isStatic;
+  const queue = RN.queue.map((key, index) => {
+    const suite = RN.suites.find((item) => item.key === key) || { label: key };
+    return `<div class="chain-row"><span class="chain-index">${index + 1}</span>
+      <strong>${esc(suite.label)}</strong><span class="spacer"></span>
+      <button class="act sm" data-chain-up="${index}" ${index === 0 ? 'disabled' : ''} title="Выше">↑</button>
+      <button class="act sm" data-chain-down="${index}" ${index === RN.queue.length - 1 ? 'disabled' : ''} title="Ниже">↓</button>
+      <button class="act sm" data-chain-remove="${index}" title="Убрать">×</button></div>`;
+  }).join('');
+  const active = RN.chain;
+  const activeBlock = active ? `<section class="win chain-status"><h3>Цепочка ${esc(active.id)}
+      <span class="chip ${active.status === 'done' ? 'ok' : active.status === 'running' ? '' : 'bad'}">${esc(active.status)}</span></h3>
+    <div class="runbar"><span>шаг ${num(active.index) + 1} из ${num(active.total)}</span>
+      ${active.note ? `<span class="warn">${esc(active.note)}</span>` : ''}
+      ${active.status === 'running' ? '<button class="act sm" data-chain-stop>Остановить</button>' : ''}</div>
+    <div class="chips">${(active.items || []).map((item) => `<span class="chip ${
+      item.status === 'done' ? 'ok' : item.status === 'error' ? 'bad' : ''}">${esc(item.suite)} · ${esc(item.status)}</span>`).join('')}</div>
+  </section>` : '';
+  return `<section class="win chain-builder"><div class="chain-head"><div><h2>Конструктор прогонов</h2>
+      <p class="muted">Наборы выполнятся последовательно, каждый со своим Allure и записью истории.</p></div>
+      <div class="row"><button class="act sm" data-chain-clear ${RN.queue.length ? '' : 'disabled'}>Очистить</button>
+      <button class="act primary sm" data-chain-start ${!RN.queue.length || RN.busy || OFF ? 'disabled' : ''}>
+        Запустить цепочку</button></div></div>
+    ${queue || '<div class="home-empty">Добавьте наборы из списка ниже — порядок можно менять.</div>'}
+    ${activeBlock}</section>`;
+}
+
+async function startChain() {
+  if (!RN.queue.length || RN.busy) return;
+  try {
+    const response = await fetch('/api/runner/chain', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ suites: RN.queue }),
+    });
+    const data = await response.json();
+    if (!response.ok) { RN.note = data.detail || 'цепочка не запущена'; render(); return; }
+    RN.queue = []; RN.busy = true; RN.chain = data.chain || null; RN.note = '';
+    render(); pollRunner();
+  } catch (error) { RN.note = String(error); render(); }
 }
 
 function viewRunner() {
@@ -1255,7 +1612,7 @@ function viewRunner() {
         ${r.broken ? `<span class="stat bad">broken <b>${num(r.broken)}</b></span>` : ''}
         ${r.skipped ? `<span class="stat">skipped <b>${num(r.skipped)}</b></span>` : ''}
         <span class="stat">${ms(r.wallMs)}</span>
-        ${reportChip(r.report)}
+        ${reportChip(r.report, r.suite)}
       </div>
       ${r.current ? `<div class="nodeid">сейчас: ${esc(r.current)}</div>` : ''}
       ${(r.failures || []).length ? `<div class="chips pad-b">${
@@ -1275,15 +1632,24 @@ function viewRunner() {
   });
   const cards = suiteRows.map((sv) => {
     const scope = sv.scope || sv.mapScope || 'api';
-    return `<div class="suite">
-      <div class="sn">${esc(sv.label)}</div>
-      <div><span class="chip">${scope === 'ui' ? 'UI' : 'API'}</span>${sv.mapFull
-        ? ' <span class="chip" title="Полный прогон заменяет накопленную карту своей области">полный для карты</span>'
-        : ''}</div>
-      <div class="muted">${esc(sv.note || sv.args.join(' '))}</div>
-      ${OFF ? window.vehaApi.offline('Запустить')
-        : `<button class="act sm" data-run="${esc(sv.key)}" ${RN.busy ? 'disabled' : ''}>
-        Запустить</button>`}
+    const expanded = RN.expanded.has(sv.key);
+    return `<div class="suite ${expanded ? 'expanded' : ''}">
+      <div class="suite-main"><div class="sn">${esc(sv.label)}</div>
+        <div><span class="chip">${scope === 'ui' ? 'UI' : 'API'}</span>${sv.mapFull
+          ? ' <span class="chip" title="Полный прогон заменяет накопленную карту своей области">полный для карты</span>'
+          : ''}</div>
+        <div class="muted">${esc(sv.note || sv.args.join(' '))}</div></div>
+      <div class="suite-actions">
+        <button class="act sm" data-chain-add="${esc(sv.key)}" ${OFF || RN.busy ? 'disabled' : ''}>+ в цепочку</button>
+        <button class="act sm" data-suite-toggle="${esc(sv.key)}" aria-expanded="${expanded}">${expanded ? 'Скрыть' : 'Подробнее'}</button>
+        ${OFF ? window.vehaApi.offline('Запустить')
+          : `<button class="act sm" data-run="${esc(sv.key)}" ${RN.busy ? 'disabled' : ''}>
+          Запустить</button>`}
+      </div>
+      ${expanded ? `<div class="suite-detail"><div><b>Ключ:</b> <code>${esc(sv.key)}</code></div>
+        <div><b>Аргументы:</b> <code>${esc(sv.args.join(' '))}</code></div>
+        <div><b>Область карты:</b> ${esc(scope)}${sv.mapFull ? ' · полная замена области' : ' · частичное обновление'}</div>
+        <div><b>Назначение:</b> ${esc(sv.note || 'не задано')}</div></div>` : ''}
     </div>`;
   }).join('');
 
@@ -1298,7 +1664,7 @@ function viewRunner() {
       <td><span class="chip ${h.failed ? 'bad' : 'ok'}">${num(h.passed)}/${num(h.total)}</span></td>
       <td class="num">${num(h.failed) || ''}</td>
       <td class="num">${ms(h.wallMs)}</td>
-      <td>${reportChip(h.report) || '<span class="muted">—</span>'}</td>
+      <td>${reportChip(h.report, h.suite) || '<span class="muted">—</span>'}</td>
       <td class="num">${cov.partialRun
         ? `<span class="chip" title="${esc((cov.partialReasons || []).join(', '))
           || 'в тренд среднего не входит'}">частичный: ${
@@ -1319,7 +1685,7 @@ function viewRunner() {
     </tr>`;
   }).join('');
 
-  return `<div class="filters">
+  return chainBuilder() + `<div class="filters">
       ${OFF ? `<div class="warn">Запуск наборов, остановка и очистка отчётов —
         ${window.vehaApi.OFFLINE}: им нужен сервер veha. История прогонов и тренд — из
         снимка.</div>` : `<button class="act" data-run-reload>Обновить</button>
@@ -1446,7 +1812,7 @@ async function loadRunner() {
     RN.suites = d.suites || []; RN.history = d.history || []; RN.trend = d.trend || [];
     RN.trendSeries = d.trendSeries || [];
     RN.historyState = d.historyState || null; RN.historyWrite = d.historyWrite || null;
-    RN.busy = !!d.busy; RN.run = d.run || null;
+    RN.busy = !!d.busy; RN.run = d.run || null; RN.chain = d.chain || null;
   } catch (e) { RN.note = 'не прочитать: ' + e; }
   // «Live» тоже показывает наборы и историю: там кнопка «прогнать» у МР
   if (tab === 'runner' || tab === 'live') render();
@@ -1459,7 +1825,7 @@ function pollRunner() {
   RN.poll = setTimeout(async () => {
     try {
       const d = await (await fetch('/api/runner/status')).json();
-      RN.busy = !!d.busy; RN.run = d.run || RN.run;
+      RN.busy = !!d.busy; RN.run = d.run || RN.run; RN.chain = d.chain || RN.chain;
       // подсветка на карте идёт отдельно от кадра: анимация не должна
       // ни тормозить тесты, ни держать перерисовку сцены
       if (AT().setRunHighlight && RN.run) {
@@ -1488,7 +1854,7 @@ async function startRun(suite, mr) {
 }
 
 /* -------------------------------------------------------------- плагины */
-const PL = { loaded: false, plugins: [], pending: [], readonly: true, note: '' };
+const PL = { loaded: false, plugins: [], pending: [], readonly: true, note: '', running: '' };
 
 function viewPlugins() {
   if (!PL.loaded) { loadPlugins(); return '<div class="pad muted">читаю плагины…</div>'; }
@@ -1518,9 +1884,13 @@ function viewPlugins() {
         ${fields}
         ${locked ? '<span class="muted">только чтение</span>'
           : `<button class="btn sm" data-plugin-save="${esc(p.id)}">Сохранить для будущих прогонов</button>`}
+        ${!PL.readonly && (p.stages || []).includes('recovery')
+          ? `<button class="act sm" data-plugin-run="${esc(p.id)}" ${PL.running ? 'disabled' : ''}>
+              ${PL.running === p.id ? 'Запускаю…' : 'Запустить сейчас'}</button>` : ''}
       </div>
       ${last ? `<div class="runbar" data-css="margin-top:10px"><span class="chip ${last.status === 'passed' ? 'ok' : 'bad'}">${esc(last.stage)} · ${esc(last.status)}</span>
-        <span class="muted">${num(last.durationMs)} мс</span></div>
+        <span class="muted">${num(last.durationMs)} мс · ${last.finishedAt
+          ? esc(new Date(last.finishedAt * 1000).toLocaleString('ru-RU')) : 'время не записано'}</span></div>
         <div>${esc(last.summary || '')}</div>
         ${last.output ? `<details><summary>Диагностика</summary><pre class="out">${esc(last.output)}</pre></details>` : ''}`
         : '<div class="muted" data-css="margin-top:8px">Ещё не выполнялся</div>'}
@@ -1537,6 +1907,25 @@ async function loadPlugins() {
     PL.plugins = d.plugins || []; PL.pending = d.pending || []; PL.readonly = !!d.readonly;
   } catch (e) { PL.note = 'не прочитать: ' + e; }
   if (tab === 'plugins') render();
+}
+
+async function runPlugin(key) {
+  if (PL.running) return;
+  const plugin = PL.plugins.find((item) => item.id === key);
+  if (!plugin || !window.confirm(`Запустить «${plugin.label}» сейчас?`)) return;
+  PL.running = key; PL.note = '';
+  render();
+  try {
+    const response = await fetch('/api/plugins/' + encodeURIComponent(key) + '/run', { method: 'POST' });
+    const data = await response.json();
+    PL.note = response.ok ? 'Операция завершена; результат обновлён.'
+      : (data.detail || 'Операция не выполнена');
+    if (response.ok) {
+      PL.plugins = data.plugins || PL.plugins;
+      PL.pending = data.pending || [];
+    }
+  } catch (error) { PL.note = String(error); }
+  finally { PL.running = ''; render(); }
 }
 
 async function savePlugin(key) {
@@ -1561,6 +1950,29 @@ async function savePlugin(key) {
 }
 
 /* ---------------------------------------------------------------- сервисы */
+let serviceOpen = '';
+function serviceDetail(s) {
+  const label = String(s.label || s.key || '');
+  const rows = endpoints().filter((n) => {
+    const service = String(n.meta.service || '—');
+    return service === label || service.toLowerCase() === label.toLowerCase();
+  });
+  return `<tr class="endpoint-detail"><td colspan="9"><div class="endpoint-detail-grid">
+    <section><h3>${esc(label)}</h3>
+      <p class="muted">${num(s.totalEndpoints)} эндпоинтов · среднее ${pct(s.avgCoverage)}</p>
+      <div class="badges"><span class="chip ok">full ${num(s.full)}</span>
+        <span class="chip">partial ${num(s.partial)}</span><span class="chip">empty ${num(s.empty)}</span></div>
+      <div class="row"><button class="act sm" data-service-endpoints="${esc(label)}">Открыть эндпоинты сервиса</button>
+        <button class="act sm" data-export-service="${esc(label)}">Экспорт JSON</button></div></section>
+    <section><h4>Что внутри</h4>
+      <p class="muted">Раскрывайте эндпоинты для проверок, тестов, требований и перехода в Атлас.</p></section>
+  </div>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Метод</th><th>Путь</th><th>Сервис</th>
+    <th>Подтип</th><th>Покрытие</th><th>Нет TC</th><th>Вызовов</th><th>p95</th><th>Падений</th></tr></thead>
+    <tbody>${rows.slice(0, 12).map(rowHtml).join('')}</tbody></table>
+    ${rows.length > 12 ? `<div class="muted pad">показаны первые 12 из ${rows.length}</div>` : ''}</div></td></tr>`;
+}
+
 function viewServices() {
   const svc = (g.coverage || {}).services || [];
   if (!svc.length) return '<div class="muted pad">нет coverage.json</div>';
@@ -1576,7 +1988,7 @@ function viewServices() {
       <th>full</th><th>partial</th><th>empty</th><th>Вызовов</th><th>Падений</th></tr></thead>
     <tbody>${svc.map((s) => {
       const rr = runBySvc[s.label] || runBySvc[s.key] || { fail: 0 };
-      return `<tr class="click" data-set="service" data-val="${esc(s.label)}">
+      return `<tr class="click" data-service="${esc(s.label)}">
         <td>${esc(s.label)}</td><td class="num">${num(s.totalEndpoints)}</td>
         ${s.avgCoverage == null || num(s.avgCoverage) === ''
           // partest 2.7.0: у сервиса из одних exception среднего нет — не ноль
@@ -1588,7 +2000,7 @@ function viewServices() {
         <td class="num">${num(s.full)}</td><td class="num">${num(s.partial)}</td>
         <td class="num">${num(s.empty) || 0}</td><td class="num">${num(s.calls)}</td>
         <td class="num">${rr.fail ? `<span class="chip bad">${num(rr.fail)}</span>` : ''}</td>
-      </tr>`;
+      </tr>${serviceOpen === s.label ? serviceDetail(s) : ''}`;
     }).join('')}</tbody></table></div>`;
 }
 
@@ -1604,6 +2016,29 @@ function renderDockNav() {
   }
 }
 
+/* Адрес раздела — часть состояния: ссылка, refresh и Back/Forward сохраняют контекст. */
+function hashTab() {
+  let value = location.hash.replace(/^#\/?/, '');
+  try { value = decodeURIComponent(value); } catch (e) { return ''; }
+  return value === 'map' || TABS.some(([key]) => key === value) ? value : '';
+}
+function writeHash(next) {
+  const target = '#/' + next;
+  if (location.hash !== target) history.pushState({ vehaTab: next }, '', target);
+}
+function applyHash() {
+  const next = hashTab();
+  if (!next) return false;
+  if (next === 'map') { showSection('map', false); return true; }
+  if (trail[trail.length - 1] === next) trail.pop();
+  tab = next;
+  section = sectionOf(tab);
+  lastTab[section] = tab;
+  showSection(section, false, true);
+  return true;
+}
+window.addEventListener('hashchange', applyHash);
+
 /* Переход на другую вкладку с запоминанием, откуда пришли. */
 function go(next) {
   if (next !== tab) {
@@ -1613,6 +2048,7 @@ function go(next) {
   }
   section = sectionOf(tab);
   lastTab[section] = tab;
+  writeHash(tab);
   // раздел мог смениться (из требования — в «Прогон»): шапка идёт за ним
   document.querySelectorAll('#sections [data-section]').forEach((b) => {
     if (b.dataset.section === section) b.setAttribute('aria-current', 'page');
@@ -1622,29 +2058,41 @@ function go(next) {
 
 /* ------------------------------------------------------------------ рендер */
 function render() {
-  if (section === 'map') return;      // страница скрыта — рисовать нечего
   // счётчик и снятие фильтров эндпоинтов — только в разделе, где фильтр живёт
   dockNote.hidden = section !== 'cov';
   const af = document.getElementById('active-filters');
   if (af) af.hidden = section !== 'cov';
   const tabs = (SECTIONS.find(([k]) => k === section) || SECTIONS[0])[2];
+  const subbar = document.querySelector('.subbar');
+  if (subbar) subbar.hidden = section === 'home';
   const fails = (num((g.run || {}).failed) || 0) + (num((g.run || {}).broken) || 0);
   document.getElementById('dock-tabs').innerHTML = tabs.map(([k, l]) => {
     const badge = k === 'run' && fails ? `<b>${fails}</b>` : '';
     return `<button data-tab="${k}"${tab === k ? ' aria-current="page"' : ''}>${l}${badge}</button>`;
   }).join('');
+  if (section === 'map' && tab === 'map') {
+    renderDockNav();
+    dockBody.innerHTML = '';
+    return;
+  }
   renderDockNav();
-  dockBody.innerHTML = ({ overview: viewOverview, endpoints: viewEndpoints,
-    matrix: viewMethod, links: viewLinks, specs: viewSpecs,
+  dockBody.innerHTML = ({ home: viewHome, overview: viewOverview, endpoints: viewEndpoints,
+    matrix: viewMethod, links: viewLinks, specs: viewSpecs, sources: viewSources,
+    atlasEndpoints: viewAtlasEndpoints,
     contract: viewContract, schema: viewSchema,
-    runner: viewRunner, live: viewLive, log: viewLog, run: viewRun,
+    runner: viewRunner, live: viewLive, log: viewLog, run: viewRun, cases: viewCases,
     services: viewServices, plugins: viewPlugins }[tab])();
   wire();
 }
 
 function wire() {
+  if (tab === 'home') renderDashboard();
+  dockBody.querySelectorAll('[data-covbasis]').forEach((el) =>
+    el.addEventListener('click', () => { coverageBasis = el.dataset.covbasis; render(); }));
   dockBody.querySelectorAll('[data-plugin-save]').forEach((el) =>
     el.addEventListener('click', () => savePlugin(el.dataset.pluginSave)));
+  dockBody.querySelectorAll('[data-plugin-run]').forEach((el) =>
+    el.addEventListener('click', () => runPlugin(el.dataset.pluginRun)));
   dockBody.querySelectorAll('[data-rmode]').forEach((el) =>
     el.addEventListener('click', () => { RS.mode = el.dataset.rmode; render(); }));
   dockBody.querySelectorAll('[data-mxmode]').forEach((el) =>
@@ -1658,6 +2106,60 @@ function wire() {
       AT().select(el.dataset.node);
     });
   });
+  dockBody.querySelectorAll('[data-contract-kind]').forEach((el) =>
+    el.addEventListener('click', () => { contractKind = el.dataset.contractKind; render(); }));
+  const contractSearch = dockBody.querySelector('[data-contract-q]');
+  if (contractSearch) contractSearch.addEventListener('input', () => {
+    contractQ = contractSearch.value; render();
+    const again = dockBody.querySelector('[data-contract-q]');
+    if (again) { again.focus(); again.setSelectionRange(9999, 9999); }
+  });
+  dockBody.querySelectorAll('[data-contract]').forEach((el) =>
+    el.addEventListener('click', () => {
+      contractOpen = contractOpen === el.dataset.contract ? '' : el.dataset.contract;
+      render();
+    }));
+  dockBody.querySelectorAll('[data-source-open]').forEach((el) =>
+    el.addEventListener('click', () => go(window.vehaDashboard.sourceTarget(el.dataset.sourceOpen))));
+  dockBody.querySelectorAll('[data-service]').forEach((el) =>
+    el.addEventListener('click', () => {
+      serviceOpen = serviceOpen === el.dataset.service ? '' : el.dataset.service;
+      render();
+    }));
+  dockBody.querySelectorAll('[data-service-endpoints]').forEach((el) =>
+    el.addEventListener('click', () => {
+      F.service = el.dataset.serviceEndpoints;
+      go('endpoints'); applyFilter();
+    }));
+  dockBody.querySelectorAll('[data-export-service]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const label = el.dataset.exportService;
+      const rows = endpoints().filter((n) => String(n.meta.service || '').toLowerCase() === label.toLowerCase());
+      downloadJson(`veha-service-${label.replace(/[^a-zA-Z0-9._-]+/g, '_')}.json`, 'service',
+        { service: label, endpoints: rows });
+    }));
+  dockBody.querySelectorAll('[data-endpoint]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const detail = el.nextElementSibling;
+      if (!detail || !detail.classList.contains('endpoint-detail')) return;
+      detail.hidden = !detail.hidden;
+      el.setAttribute('aria-expanded', String(!detail.hidden));
+    }));
+  dockBody.querySelectorAll('[data-atlas-node]').forEach((el) =>
+    el.addEventListener('click', () => { showSection('map'); AT().select(el.dataset.atlasNode); }));
+  dockBody.querySelectorAll('[data-export-node]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const node = g.nodes.find((item) => item.id === el.dataset.exportNode);
+      if (node) downloadJson(`veha-${node.id.replace(/[^a-zA-Z0-9._-]+/g, '_')}.json`, 'node', node);
+    }));
+  dockBody.querySelectorAll('[data-run-q]').forEach((el) =>
+    el.addEventListener('click', () => {
+      RS.q = el.dataset.runQ; RS.mode = 'tests'; RS.loaded = false; go('run');
+    }));
+  dockBody.querySelectorAll('[data-req-open]').forEach((el) =>
+    el.addEventListener('click', () => {
+      document.dispatchEvent(new CustomEvent('atlas:openreq', { detail: el.dataset.reqOpen }));
+    }));
   dockBody.querySelectorAll('[data-lset]').forEach((el) =>
     el.addEventListener('click', () => { linkSet = el.dataset.lset; render(); }));
   const lqEl = dockBody.querySelector('[data-lq]');
@@ -1690,8 +2192,21 @@ function wire() {
     }));
   dockBody.querySelectorAll('[data-sp-open]').forEach((el) =>
     el.addEventListener('click', () => {
-      SP.open = SP.open === el.dataset.spOpen ? '' : el.dataset.spOpen;
+      const list = dockBody.querySelector('.spec-list');
+      const scrollTop = list ? list.scrollTop : 0;
+      SP.open = el.dataset.spOpen;
       render();
+      const again = dockBody.querySelector('.spec-list');
+      if (again) again.scrollTop = scrollTop;
+      const selected = [...dockBody.querySelectorAll('[data-sp-open]')]
+        .find((item) => item.dataset.spOpen === SP.open);
+      if (selected) selected.focus({ preventScroll: true });
+    }));
+  dockBody.querySelectorAll('[data-export-req]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const requirement = ((g.specs || {}).requirements || []).find((r) => r.id === el.dataset.exportReq);
+      if (requirement) downloadJson(`veha-${requirement.id.replace(/[^a-zA-Z0-9._-]+/g, '_')}.json`,
+        'requirement', requirement);
     }));
   dockBody.querySelectorAll('[data-set]').forEach((el) => el.addEventListener('click', () => {
     F[el.dataset.set] = el.dataset.val;
@@ -1724,6 +2239,43 @@ function wire() {
     const again = dockBody.querySelector('[data-suite-q]');
     if (again) { again.focus(); again.setSelectionRange(9999, 9999); }
   });
+  dockBody.querySelectorAll('[data-chain-add]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const key = el.dataset.chainAdd;
+      if (!RN.queue.includes(key)) RN.queue.push(key);
+      render();
+    }));
+  dockBody.querySelectorAll('[data-chain-remove]').forEach((el) =>
+    el.addEventListener('click', () => { RN.queue.splice(Number(el.dataset.chainRemove), 1); render(); }));
+  dockBody.querySelectorAll('[data-chain-up]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const index = Number(el.dataset.chainUp);
+      if (index > 0) [RN.queue[index - 1], RN.queue[index]] = [RN.queue[index], RN.queue[index - 1]];
+      render();
+    }));
+  dockBody.querySelectorAll('[data-chain-down]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const index = Number(el.dataset.chainDown);
+      if (index < RN.queue.length - 1) {
+        [RN.queue[index + 1], RN.queue[index]] = [RN.queue[index], RN.queue[index + 1]];
+      }
+      render();
+    }));
+  const chainClear = dockBody.querySelector('[data-chain-clear]');
+  if (chainClear) chainClear.addEventListener('click', () => { RN.queue = []; render(); });
+  const chainStart = dockBody.querySelector('[data-chain-start]');
+  if (chainStart) chainStart.addEventListener('click', startChain);
+  const chainStop = dockBody.querySelector('[data-chain-stop]');
+  if (chainStop) chainStop.addEventListener('click', async () => {
+    await fetch('/api/runner/chain/stop', { method: 'POST' });
+    loadRunner();
+  });
+  dockBody.querySelectorAll('[data-suite-toggle]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const key = el.dataset.suiteToggle;
+      if (RN.expanded.has(key)) RN.expanded.delete(key); else RN.expanded.add(key);
+      render();
+    }));
   dockBody.querySelectorAll('[data-run]').forEach((el) =>
     el.addEventListener('click', () => startRun(el.dataset.run)));
   const rs = dockBody.querySelector('[data-run-stop]');
@@ -1773,12 +2325,40 @@ function wire() {
   if (lrl) lrl.addEventListener('click', loadLive);
   const lau = dockBody.querySelector('[data-live-auto]');
   if (lau) lau.addEventListener('change', () => { LV.auto = lau.checked; scheduleLive(); });
+  dockBody.querySelectorAll('[data-case-status]').forEach((el) =>
+    el.addEventListener('click', () => {
+      CS.status = el.dataset.caseStatus; CS.offset = 0; CS.loaded = false; loadTestCases();
+    }));
+  const caseSuite = dockBody.querySelector('[data-case-suite]');
+  if (caseSuite) caseSuite.addEventListener('change', () => {
+    CS.suite = caseSuite.value; CS.offset = 0; CS.loaded = false; loadTestCases();
+  });
+  const caseQuery = dockBody.querySelector('[data-case-q]');
+  if (caseQuery) caseQuery.addEventListener('input', () => {
+    CS.q = caseQuery.value; CS.offset = 0;
+    clearTimeout(caseSearchTimer);
+    caseSearchTimer = setTimeout(() => { CS.loaded = false; loadTestCases(); }, 250);
+  });
+  dockBody.querySelectorAll('[data-case-page]').forEach((el) =>
+    el.addEventListener('click', () => {
+      CS.offset = Math.max(0, CS.offset + Number(el.dataset.casePage) * CS.limit);
+      CS.loaded = false; loadTestCases();
+    }));
+  dockBody.querySelectorAll('[data-case-open]').forEach((el) =>
+    el.addEventListener('click', () => openCase(el.dataset.caseOpen, el.dataset.caseRun)));
   dockBody.querySelectorAll('[data-test]').forEach((el) =>
     el.addEventListener('click', () => openTest(el.dataset.test)));
+  dockBody.querySelectorAll('[data-export-test]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const state = tab === 'cases' ? CS : RS;
+      if (state.detail) downloadJson(`veha-test-${(state.open || 'case').replace(/[^a-zA-Z0-9._-]+/g, '_')}.json`,
+        'test-case', state.detail);
+    }));
   dockBody.querySelectorAll('[data-att]').forEach((el) =>
     el.addEventListener('click', (e) => {
       e.stopPropagation();
-      openAttachment(el.dataset.att, el.dataset.attn);
+      if (tab === 'cases') openCaseAttachment(el.dataset.att, el.dataset.attn);
+      else openAttachment(el.dataset.att, el.dataset.attn);
     }));
   dockBody.querySelectorAll('[data-rst]').forEach((el) => el.addEventListener('click', () => {
     RS.status = el.dataset.rst; RS.loaded = false; render();
@@ -1786,6 +2366,19 @@ function wire() {
   dockBody.querySelectorAll('[data-rgb]').forEach((el) => el.addEventListener('click', () => {
     RS.groupBy = el.dataset.rgb; render();
   }));
+  dockBody.querySelectorAll('[data-rgroup]').forEach((el) => el.addEventListener('click', () => {
+    const key = el.dataset.rgroup;
+    if (RS.collapsed.has(key)) RS.collapsed.delete(key); else RS.collapsed.add(key);
+    render();
+  }));
+  const slow = dockBody.querySelector('[data-slowms]');
+  if (slow) slow.addEventListener('change', () => { RS.slowMs = Number(slow.value) || 0; render(); });
+  const attachments = dockBody.querySelector('[data-attachments]');
+  if (attachments) attachments.addEventListener('change', () => {
+    RS.hasAttachments = attachments.checked; render();
+  });
+  const sort = dockBody.querySelector('[data-rsort]');
+  if (sort) sort.addEventListener('change', () => { RS.sort = sort.value; render(); });
   const rq = dockBody.querySelector('[data-rq]');
   if (rq) rq.addEventListener('input', () => {
     RS.q = rq.value; RS.loaded = false; render();
@@ -1859,6 +2452,11 @@ async function rerunFromDock(btn, nodeid) {
     const r = await fetch('/api/rerun', { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nodeid }) });
     const d = await r.json();
+    if (r.ok) {
+      // Не перерисовываем экран: вывод pytest должен остаться виден. Реестр подтянет
+      // новый raw при следующем показе, а не заменит результат запуска пустой загрузкой.
+      CS.loaded = false; RS.loaded = false;
+    }
     box.textContent = r.ok ? (d.passed ? '✓ прошёл\n\n' : '✕ упал\n\n') + d.output
                            : 'Ошибка: ' + (d.detail || r.status);
     box.style.borderColor = r.ok && d.passed ? 'var(--ok)' : 'var(--bad)';
@@ -1869,16 +2467,23 @@ async function rerunFromDock(btn, nodeid) {
 /* --------------------------------------------------------------- каркас UI */
 /* Переключение разделов: карта или страница. Карта при возвращении
  * перерисовывается — пока страница была открыта, могли смениться размеры. */
-function showSection(next) {
-  section = next === 'map' ? 'map' : (SECTIONS.some(([k]) => k === next) ? next : 'cov');
-  if (section !== 'map') tab = lastTab[section];
-  document.getElementById('view-map').hidden = section !== 'map';
-  document.getElementById('view-page').hidden = section === 'map';
+function showSection(next, updateUrl = true, preserveTab = false) {
+  section = next === 'map' ? 'map' : (SECTIONS.some(([k]) => k === next) ? next : 'home');
+  if (!preserveTab) tab = section === 'map' ? 'map' : lastTab[section];
+  const scene = section === 'map' && tab === 'map';
+  document.getElementById('view-map').hidden = !scene;
+  document.getElementById('view-page').hidden = scene;
+  document.getElementById('view-page').dataset.section = section;
   document.querySelectorAll('#sections [data-section]').forEach((b) => {
     if (b.dataset.section === section) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
-  if (section === 'map') { if (AT()) AT().shown(); return; }
+  if (updateUrl) writeHash(tab);
+  if (scene) {
+    if (g) render();
+    if (AT()) AT().shown();
+    return;
+  }
   if (g) render();
   const page = document.getElementById('view-page');
   if (page) page.scrollTop = 0;
@@ -1889,7 +2494,7 @@ function openTab(t) {
   if (!t || t === 'map') { showSection('map'); return; }
   if (!TABS.some(([k]) => k === t)) return;
   go(t);
-  showSection(section);
+  showSection(section, true, true);
 }
 
 document.querySelectorAll('[data-section]').forEach((b) => b.addEventListener('click', (e) => {
@@ -1901,15 +2506,11 @@ document.getElementById('dock-tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]');
   if (!b) return;
   go(b.dataset.tab);
-  render();
+  showSection(section, true, true);
 });
 
 document.getElementById('dock-back').addEventListener('click', () => {
-  if (!trail.length) return;
-  tab = trail.pop();
-  section = sectionOf(tab);
-  lastTab[section] = tab;
-  showSection(section);
+  if (trail.length) history.back();
 });
 
 document.addEventListener('atlas:selection', (e) => {
@@ -1923,6 +2524,7 @@ document.addEventListener('atlas:ready', (e) => {
   // рядом с новой шапкой даже на время следующего запроса.
   RS.loaded = false; RS.tests = []; RS.total = 0;
   RS.open = null; RS.detail = null; RS.att = null; RS.attName = '';
+  RS.collapsed.clear();
   RS.testsRequest += 1; RS.detailRequest += 1; RS.attachmentRequest += 1;
   applyFilter();
 });
@@ -1955,4 +2557,7 @@ document.addEventListener('atlas:openreq', (e) => {
     .find((el) => el.dataset.spOpen === e.detail);
   if (card) card.closest('section').scrollIntoView({ block: 'center' });
 });
+
+// Deep link применяется до загрузки графа; без него открывается самостоятельный обзор.
+if (!applyHash()) showSection('home', false);
 }());

@@ -1089,6 +1089,7 @@ def build(s: Sources) -> dict:
                 "coverage": e.get("coverage"), "status": e.get("status"),
                 "executed": e.get("executed") or [], "missing": e.get("missing") or [],
                 "calls": e.get("calls"), "timing": e.get("timing") or {},
+                "lastRun": e.get("lastRun") or {}, "coverageRuns": e.get("coverageRuns") or [],
             },
         ))
     for eid in calls:

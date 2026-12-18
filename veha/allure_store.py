@@ -10,7 +10,7 @@
     <root>/<system>/<env>/<suite>/
         runs/<run_id>/            неизменяемый сгенерированный отчёт
         raw/<run_id>/             сырые результаты того же прогона
-        latest -> runs/<run_id>   относительная символическая ссылка
+        latest -> runs/<run_id>   относительная symlink; при WinError 1314 — Windows junction
         state.json                опубликованные run_id, от старого к новому
 
 Один набор должен публиковать один writer. Каталоги из ``runs``, не названные в state
@@ -83,8 +83,41 @@ def _read_link(path: Path) -> str:
     return os.readlink(path)
 
 
+def _create_junction(target: Path, path: Path) -> None:
+    """Windows junction без права на symlink; цель вычисляется от каталога latest."""
+    import _winapi
+
+    absolute = (path.parent / target).resolve()
+    _winapi.CreateJunction(str(absolute), str(path))
+
+
 def _create_link(target: Path, path: Path) -> None:
-    os.symlink(target, path, target_is_directory=True)
+    try:
+        os.symlink(target, path, target_is_directory=True)
+    except OSError as exc:
+        # Windows без SeCreateSymbolicLinkPrivilege. Ошибки остальных платформ
+        # и причин не скрываем: junction — только для подтверждённого WinError 1314.
+        code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
+        if os.name != "nt" or code != 1314:
+            raise
+        _create_junction(target, path)
+
+
+def _replace_latest(tmp_latest: Path, latest: Path) -> None:
+    """Заменить latest; Windows не умеет os.replace поверх junction."""
+    if os.name != "nt" or not os.path.isjunction(latest):
+        os.replace(tmp_latest, latest)
+        return
+    backup = latest.with_name(f".latest-previous-{uuid.uuid4().hex}.tmp")
+    os.replace(latest, backup)
+    try:
+        os.replace(tmp_latest, latest)
+    except Exception:
+        os.replace(backup, latest)
+        raise
+    else:
+        # Удаляется только reparse point, не каталог отчёта его цели.
+        backup.unlink()
 
 
 def _plain_dir(path: Path, what: str) -> None:
@@ -223,7 +256,17 @@ def _read_latest(scope: Path) -> Optional[str]:
         return None
     if not _is_link(path):
         raise AllureStoreError("latest: старый каталог или файл не мигрируется автоматически")
-    target = Path(_read_link(path))
+    raw = _read_link(path)
+    # readlink у junction возвращает абсолютную цель, иногда с префиксом \\?\.
+    # Нормализуем только Windows и затем требуем прежний относительный runs/<id>.
+    if os.name == "nt" and raw.startswith("\\\\?\\"):
+        raw = raw[4:]
+    target = Path(raw)
+    if os.name == "nt" and target.is_absolute():
+        try:
+            target = target.relative_to(path.parent)
+        except ValueError:
+            raise AllureStoreError("latest: ссылка указывает вне управляемой раскладки") from None
     if target.is_absolute() or len(target.parts) != 2 or target.parts[0] != "runs" \
             or not valid_segment(target.parts[1]):
         raise AllureStoreError("latest: ссылка указывает вне управляемой раскладки")
@@ -368,7 +411,7 @@ def publish(root: Path, *, system: str, env: str, suite: str, results: Path,
     switched = False
     try:
         _create_link(Path("runs") / run_id, tmp_latest)
-        os.replace(tmp_latest, scope / "latest")
+        _replace_latest(tmp_latest, scope / "latest")
         switched = True
     finally:
         if _lexists(tmp_latest):

@@ -1,9 +1,10 @@
-/* Веха — раздел «Карта»: состояние, два вида карты, карточка узла, поиск, палитра.
+/* Веха — раздел «Карта»: состояние, три вида карты, карточка узла, поиск, палитра.
  *
- * Два вида одной карты в одной палитре:
+ * Три вида одной карты в одной палитре:
  *   · «Слои» — по умолчанию: 2D по ходу запроса, рисует map2d.js;
  *   · «Объём» — та же система изометрической сценой на Canvas 2D: зоны на одной
- *     земле, фронт экраном перед ними (приём exploded axonometric).
+ *     земле, фронт экраном перед ними (приём exploded axonometric);
+ *   · «Кольцо» — объёмная радиальная композиция на общей камере и примитивах.
  * Цвет — только у покрытия и прогона; связи видны у выбранного узла, а не все
  * сразу; подписи — у списков, у цепочки и при наведении.
  *
@@ -30,7 +31,7 @@ const isFailed = (n) => n.meta.runStatus === 'failed' || runFailed.has(n.id);
 /* Домен эндпоинта: без домена и «other» сервера — один остров «Прочее». */
 const domKey = (n) => (!n.meta.domain || n.meta.domain === 'other' ? 'other' : n.meta.domain);
 
-let mode = 'map';            // map — «Слои» (2D), volume — «Объём» (3D)
+let mode = 'map';            // map — «Слои», volume — «Объём», ring — объёмное «Кольцо»
 let edgeList = [];           // связи структуры: правда об интеграциях
 
 const cv = document.getElementById('scene');
@@ -41,6 +42,7 @@ const mapHost = document.getElementById('map2d');
 const mapWrap = document.getElementById('map-wrap');
 
 let G = null, placed = [], index = {};
+let dashboardRequest = 0;    // поздний Live-ответ не попадает в уже заменённую сводку
 let view = { rx: 0.42, ry: -0.34, zoom: 0.92, ox: 0, oy: 0 };
 let hover = null, selected = null;
 let hovDistrict = null;
@@ -53,7 +55,9 @@ let activeScreen = null;
 let activeScreenPath = null;   // путь активного экрана — общий ключ для контролов
 let activeShot = null;         // сцена из манифеста скриншотов, стоящая на экране
 let filterFn = null;   // предикат из раздела «Эндпоинты»: карта и таблица показывают один срез
-let pill = '';         // '' | ok | part | none | fail — что подсветить на карте
+let pill = '';         // фильтр активного слоя: покрытие или исход тестов
+let layerMode = 'links'; // links | coverage | tests — смысл цвета и фильтров
+let showAllLinks = false; // весь структурный набор только по явному действию
 let domainSel = '';    // домен, который оставить ярким
 let fullChain = false; // карточка: путь целиком, а не соседи
 
@@ -79,6 +83,7 @@ async function load(refresh) {
   layout();
   fitView();
   renderStats(); renderPills(); renderDomainSelect();
+  renderDashboard();
   if (selected) {
     // после «Обновить данные» узел мог исчезнуть — карточка не должна висеть на пустом месте
     const again = index[selected.id] || G.nodes.find((n) => n.id === selected.id);
@@ -152,8 +157,16 @@ const DISTRICT_H = 9;    // высота подиума района серви�
 const CONTROL_LIFT = 90; // насколько контрол вынесен перед страницей
 
 let districts = [];   // районы сервисов: подиумы внутри зоны
+let ringScene = null; // радиальная 3D-раскладка для текущего графа
 
 function layout() {
+  if (mode === 'ring') {
+    ringScene = Ring3D.layout(G, shapeFor);
+    placed = ringScene.nodes;
+    index = Object.fromEntries(placed.map((n) => [n.id, n]));
+    return;
+  }
+  ringScene = null;
   buildServiceIndex();
   Object.keys(ZONES).forEach((k) => delete ZONES[k]);   // иначе копятся старые ключи
   placed = [];
@@ -383,6 +396,7 @@ function objHeight(n) {
 
 /* Опорные точки сцены: габарит земли и экрана фронта. */
 function sceneAnchors() {
+  if (mode === 'ring') return Ring3D.anchors(ringScene);
   const out = [];
   Object.entries(ZONES).forEach(([key, z]) => {
     if (!layerOn[zoneMeta(key).layer]) return;
@@ -401,7 +415,7 @@ function sceneAnchors() {
 
 const PAD = { left: 24, right: 24, top: 44, bottom: 24 };
 function fitView() {
-  if (!G || !placed.length || mode !== 'volume') return;
+  if (!G || !placed.length || mode === 'map') return;
   // холст может быть ещё не размечен (0×0) — тогда масштаб уходит в минус
   if (cv.clientWidth < 80 || cv.clientHeight < 80) return;
   const save = { ...view };
@@ -453,13 +467,16 @@ function bind(id, event, fn) {
   if (el) el.addEventListener(event, fn);
 }
 
-/* Цвет узла в «Объёме»: прогон и стенд важнее статической раскраски, у эндпоинта —
- * покрытие, у остального — чернила: слой узнаётся по месту, а не по цвету. */
+/* Цвет отвечает только за выбранный слой. Live-отказ инфраструктуры остаётся
+ * самостоятельным сигналом; покрытие и исход тестов больше не смешиваются. */
 function nodeColor(n) {
-  if (runFailed.has(n.id)) return PAL.fail;
   const live = liveContainers[containerKeyOf(n)];
   if (live && (live.down || live.restarting)) return live.down ? PAL.fail : PAL.part;
-  if (n.layer !== 'api') return PAL['ink-3'];
+  if (n.layer !== 'api' || layerMode === 'links') return PAL['ink-3'];
+  if (layerMode === 'tests') {
+    if (isFailed(n)) return PAL.fail;
+    return n.meta.runStatus === 'passed' || runTouched.has(n.id) ? PAL.accent : PAL['line-2'];
+  }
   return ({ full: PAL.accent, partial: PAL.part })[n.meta.status] || PAL['line-2'];
 }
 
@@ -475,6 +492,7 @@ function hexRgb(hex) {
  * см. passes(). */
 function visible(n) {
   if (!layerOn[n.layer]) return false;
+  if (mode === 'ring') return true;
   if (n.kind === 'screen') return n.id === activeScreen;
   if (n.layer === 'frontend' && n.kind === 'control') {
     // ключ экрана (ручная карта) или нормализованный путь (рекордер) — то же
@@ -494,9 +512,15 @@ function passes(n) {
   const m = n.meta || {};
   if (filterFn && !filterFn(n)) return false;
   if (domainSel && domKey(n) !== domainSel) return false;
+  if (layerMode === 'links' || !pill) return true;
+  if (layerMode === 'tests') {
+    if (pill === 'fail') return isFailed(n);
+    if (pill === 'passed') return m.runStatus === 'passed' || runTouched.has(n.id);
+    if (pill === 'none') return !isFailed(n) && m.runStatus !== 'passed' && !runTouched.has(n.id);
+    return true;
+  }
   if (pill === 'fail') return isFailed(n);
-  if (pill) return Map2D.cov(n) === pill;
-  return true;
+  return Map2D.cov(n) === pill;
 }
 
 /* Цепочка, которую сейчас показывает карта: соседи выбранного узла или путь
@@ -506,6 +530,12 @@ function currentChain(id) {
   if (!fullChain) return Map2D.chainOf(G, id);
   const c = chain(id);
   return Map2D.edgesToChain(id, [...c.edges].map((i) => edgeList[i]));
+}
+
+function displayChain(focus) {
+  if (focus) return currentChain(focus.id);
+  if (layerMode === 'links' && showAllLinks) return Map2D.edgesToChain('', edgeList);
+  return null;
 }
 
 /* ------------------------------------------------- «Объём»: сцена --------*/
@@ -681,8 +711,17 @@ function draw() {
   });
 
   const focus = selected || hover;
-  const ch = focus ? currentChain(focus.id) : null;
+  const ch = displayChain(focus);
   const byDepth = (u, v) => v.p.depth - u.p.depth;
+
+  if (mode === 'ring') {
+    Ring3D.drawGround(ctx, project, ringScene, PAL, hexRgb(PAL['line-2']));
+    Object.values(P).sort(byDepth).forEach(({ n, p }) => drawObject(n, p, focus, ch));
+    drawEdges(P, focus, ch);
+    flushTags();
+    Ring3D.drawLabels(ctx, project, ringScene, PAL, C('--sans'));
+    return;
+  }
 
   drawGround();
   // Всё стоит на одной земле, поэтому порядок задаёт только глубина.
@@ -722,8 +761,9 @@ const liveOf = (n) => {
 function drawMap() {
   Map2D.render({
     selected: selected ? selected.id : '',
-    chain: selected ? currentChain(selected.id) : null,
+    chain: displayChain(selected),
     dimmed: (n) => !passes(n),
+    layerMode,
     runTouched, runFailed, liveOf,
   });
 }
@@ -784,9 +824,11 @@ function drawObject(n, p, focus, ch) {
   const rgb = hexRgb(col);
   const alpha = dim ? 0.22 : 1;
   const lod = lodOf(p, isFocus || onChain || (hover && hover.id === n.id));
-  // упавший в прогоне эндпоинт — красная кромка поверх цвета покрытия
-  const failRim = n.layer === 'api' && (n.meta.runStatus === 'failed' || runFailed.has(n.id))
-    ? PAL.fail : (runTouched.has(n.id) ? PAL.ink : null);
+  // Маркеры прогона относятся только к слою «Тесты».
+  const failRim = n.layer === 'api' && layerMode === 'tests'
+    ? ((n.meta.runStatus === 'failed' || runFailed.has(n.id))
+      ? PAL.fail : (runTouched.has(n.id) ? PAL.ink : null))
+    : null;
 
   if (n.shape === 'control') {
     if (n.anchor) {
@@ -996,7 +1038,7 @@ cv.addEventListener('mousedown', (e) => {
 });
 let hoverRaf = 0;
 window.addEventListener('mousemove', (e) => {
-  if (mode !== 'volume') return;
+  if (mode === 'map') return;
   if (!drag && hoverRaf) return;      // наведение считаем не чаще кадра
   if (!drag) hoverRaf = requestAnimationFrame(() => { hoverRaf = 0; });
   if (drag) {
@@ -1028,7 +1070,7 @@ window.addEventListener('mousemove', (e) => {
   else tip.style.display = 'none';
 });
 window.addEventListener('mouseup', (e) => {
-  if (lowDetail) { lowDetail = false; if (mode === 'volume') draw(); }
+  if (lowDetail) { lowDetail = false; if (mode !== 'map') draw(); }
   if (drag && !drag.moved && e.target === cv) {
     const rect = cv.getBoundingClientRect();
     const n = hit(e.clientX - rect.left, e.clientY - rect.top);
@@ -1056,6 +1098,10 @@ function tipSub(n) {
 }
 
 /* ---------------------------------------------------------------- «Слои»: мышь */
+function previewChain(chain) {
+  if (mode === 'map') Map2D.preview(chain);
+  else draw();
+}
 Map2D.mount(mapHost, {
   pick(id) {
     if (!id) { if (selected) closePanel(); return; }
@@ -1065,8 +1111,8 @@ Map2D.mount(mapHost, {
   },
   hover(id) {
     // при выбранном узле наведение не перекрашивает карту: цепочка уже видна
-    if (selected || !G) { Map2D.preview(null); return; }
-    Map2D.preview(id ? Map2D.chainOf(G, id) : null);
+    if (selected || !G) { previewChain(null); return; }
+    previewChain(id ? Map2D.chainOf(G, id) : null);
   },
   domain(key) {
     domainSel = domainSel === key ? '' : key;
@@ -1108,7 +1154,8 @@ async function openNode(n) {
   showScreenOf(n);
   draw();
   announceSelection();      // разделы подсветят свою строку
-  const el = mode === 'map' && Map2D.nodeEl(n.id);
+  // Кольцо не прокручиваем: радиальная композиция должна остаться целиком в кадре.
+  const el = mode === 'map' ? Map2D.nodeEl(n.id) : null;
   if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const dom = (G.domains || []).find((d) => d.key === n.meta.domain);
   document.getElementById('p-kind').textContent = [KIND_LABEL[n.kind] || n.kind,
@@ -1125,13 +1172,18 @@ async function openNode(n) {
   if (!selected || selected.id !== want) return;   // пока грузилось, выбрали другой
   panelData = data;
   if (!panelData) { body.innerHTML = '<p class="empty">Нет данных по узлу</p>'; return; }
-  body.innerHTML = renderNode(panelData);
+  body.innerHTML = renderNodeDocument(panelData);
   wirePanel(body);
 }
 let panelData = null;      // ответ /api/node — чтобы перерисовать без запроса
 
 /* Обработчики карточки: тело перерисовывается, слушателей вешаем заново. */
 function wirePanel(body) {
+  body.querySelectorAll('[data-export-node]').forEach((button) =>
+    button.addEventListener('click', () => {
+      if (panelData) downloadJson(`veha-${panelData.node.id.replace(/[^a-zA-Z0-9._-]+/g, '_')}.json`,
+        'atlas-node', panelData);
+    }));
   // Связь — не только надпись: по ней переходят к соседнему узлу
   body.querySelectorAll('[data-goto]').forEach((b) =>
     b.addEventListener('click', () => {
@@ -1387,6 +1439,19 @@ function renderNode(d) {
   return html.trim() ? html : '<p class="empty">Про этот узел мы ничего не знаем</p>';
 }
 
+function renderNodeDocument(d) {
+  const html = renderNode(d);
+  const parts = html.split('<section>');
+  const intro = parts.shift() || '';
+  const sections = parts.map((chunk, index) => {
+    const match = chunk.match(/<h3>(.*?)<\/h3>/);
+    return `<details class="node-section" ${index === 0 ? 'open' : ''}>
+      <summary>${match ? match[1] : 'Подробнее'}</summary>${chunk}</details>`;
+  }).join('');
+  return `<div class="node-actions"><button class="act sm" data-export-node="${esc(d.node.id)}">
+    Экспорт узла JSON</button></div>${intro}${sections}`;
+}
+
 /* Связи узла: куда ведёт и кто обращается, с происхождением каждой. */
 const LINK_TEXT = {
   calls: 'вызывает', contains: 'содержит', publish: 'публикует', consume: 'читает',
@@ -1554,72 +1619,137 @@ function announceSelection() {
     { detail: selected ? selected.id : '' }));
 }
 
-/* Колонка справа без выбора — сводка системы: покрытие, прогон, чего не хватает, где болит. */
+/* Сводка главной использует уже загруженный граф; Live читается отдельно и
+ * не может поздним ответом попасть в сводку следующего выбранного прогона. */
+function renderDashboard() {
+  const host = document.getElementById('dock-body');
+  if (!host || !G) return;
+  const request = ++dashboardRequest;
+
+  const all = host.querySelector('[data-dashboard-all]');
+  if (all) all.addEventListener('click', () => goSection('runner'));
+  host.querySelectorAll('[data-dashboard-section]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const target = { req: 'specs', sys: 'sources', run: 'run' }[el.dataset.dashboardSection]
+        || el.dataset.dashboardSection;
+      goSection(target);
+    }));
+  host.querySelectorAll('[data-dashboard-run]').forEach((el) =>
+    el.addEventListener('click', async () => {
+      el.disabled = true;
+      try { await window.vehaDock.selectRun(el.dataset.dashboardRun); }
+      finally { el.disabled = false; }
+    }));
+
+  if (host.querySelector('#home-trend-data')) {
+    window.vehaApi.runner().then((payload) => {
+      if (request === dashboardRequest) window.vehaDashboard.fillHistory(payload.history || []);
+    }).catch((error) => {
+      if (request !== dashboardRequest) return;
+      const trend = document.getElementById('home-trend-data');
+      const recent = document.getElementById('home-runs-data');
+      if (trend) trend.textContent = 'история прогонов не прочитана';
+      if (recent) recent.textContent = String(error);
+    });
+  }
+
+  const bugsHost = document.getElementById('home-bugs');
+  if (bugsHost) {
+    window.vehaApi.testCases('issues', '', '', 6, 0).then((payload) => {
+      if (request !== dashboardRequest) return;
+      bugsHost.innerHTML = window.vehaDashboard.latestBugs(payload, window.vehaApi.isStatic);
+      const count = document.getElementById('home-bugs-count');
+      if (count) count.textContent = String((payload.summary || {}).issues || 0);
+      bugsHost.querySelectorAll('[data-dashboard-case]').forEach((el) =>
+        el.addEventListener('click', () => window.vehaDock.openCase(el.dataset.dashboardCase, el.dataset.caseRun)));
+      bugsHost.querySelectorAll('[data-dashboard-rerun]').forEach((el) =>
+        el.addEventListener('click', () => window.vehaDock.rerunFromDock(el, el.dataset.dashboardRerun)));
+    }).catch((error) => {
+      if (request === dashboardRequest) bugsHost.textContent = 'Реестр не прочитан: ' + error;
+    });
+  }
+
+  const liveHost = document.getElementById('overview-live');
+  if (!liveHost) return;
+  Promise.all([window.vehaApi.liveContainers(), window.vehaApi.liveMrs()])
+    .then(([containers, mrs]) => {
+      if (request !== dashboardRequest) return;
+      const live = window.vehaDashboard.liveSummary(containers, mrs);
+      const cls = live.bad ? 'bad' : (live.unknown ? 'part' : 'ok');
+      liveHost.innerHTML = `<span class="${cls}">${esc(live.text)}</span>`;
+      const card = typeof liveHost.closest === 'function' ? liveHost.closest('.ov-kpi') : null;
+      if (card) {
+        card.classList.toggle('bad', live.bad);
+        card.classList.toggle('part', !live.bad && live.unknown);
+        const note = card.querySelector('.ov-note');
+        if (note) note.textContent = live.note;
+      }
+    })
+    .catch((error) => {
+      if (request !== dashboardRequest) return;
+      liveHost.innerHTML = '<span class="part">Live не прочитан</span>';
+      const card = typeof liveHost.closest === 'function' ? liveHost.closest('.ov-kpi') : null;
+      const note = card && card.querySelector('.ov-note');
+      if (note) note.textContent = String(error);
+    });
+}
+
+/* Без выбранного узла панель объясняет сам Атлас, а не повторяет главную. */
 function renderSummary() {
   if (!G || selected) return;
-  const s = (G.coverage || {}).summary || {};
-  const runs = (G.coverage || {}).runs || {};
   const r = G.run || {};
-  const cm = (G.coverage || {}).meta || {};
-  // `summary.avg: null` — отчёт ничего не посчитал: среднего нет, разницы тоже
-  const noAvg = s.avg == null || !Number.isFinite(Number(s.avg));
-  const delta = noAvg || runs.deltaCoverage == null || !Number.isFinite(Number(runs.deltaCoverage))
-    ? null : Number(runs.deltaCoverage);
-  const failed = recNum(r.failed) + recNum(r.broken);
-  const miss = ((G.coverage || {}).missingTop || []).slice(0, 5);
-  const top = miss.length ? Math.max(1, recNum(miss[0].count)) : 1;
-  const feats = (r.failuresByFeature || []).slice(0, 5);
-  const ms = (v) => (v == null || !Number.isFinite(Number(v)) ? '—'
-    : (Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(1)} с` : `${Math.round(Number(v))} мс`));
-
-  document.getElementById('p-kind').textContent =
-    `Система${cm.generated ? ' · срез ' + cm.generated : ''}`;
+  const saved = (G.savedRuns || []).find((item) => item.key === (r.runKey || r.key)) || {};
+  const suite = saved.suiteLabel || saved.label || saved.suite || r.suite || 'Накопленная модель';
+  const counts = {
+    'Экраны': G.nodes.filter((n) => n.kind === 'screen').length,
+    'Эндпоинты': G.nodes.filter((n) => n.layer === 'api').length,
+    'Топики': G.nodes.filter((n) => n.kind === 'topic').length,
+    'Таблицы': G.nodes.filter((n) => n.kind === 'table').length,
+  };
+  const layerText = {
+    links: 'Нейтральные узлы и структурные связи. Сначала выберите узел; весь набор включайте только для анализа потоков.',
+    coverage: 'Цвет показывает накопленные проверки без дублей. Выбранный прогон меняет только слой «Тесты».',
+    tests: 'Цвет показывает исход узлов в выбранном прогоне: прошёл, есть падения или не вызывался.',
+  }[layerMode];
+  document.getElementById('p-kind').textContent = suite;
   const title = document.getElementById('p-title');
-  title.textContent = 'Покрытие API по методике';
+  title.textContent = 'Навигация по системе';
   title.classList.remove('mono');
   document.getElementById('close').hidden = true;
   const body = document.getElementById('p-body');
   body.innerHTML = `
-    <div class="big">${noAvg ? '—' : recNum(s.avg) + ' %'}</div>
-    <p class="delta">${noAvg && s.avg === null
-      // partest 2.7.0: `null` и при эндпоинтах — если все они exception (вне среднего)
-      ? (recNum(s.endpoints) > 0 ? 'не посчитано: только exception' : 'не посчитано: отчёт пуст')
-      : delta == null ? 'по методике partest'
-      : `<span class="${delta >= 0 ? 'up' : ''}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)} п. п.</span> к прошлому прогону`}</p>
-    ${recNum(r.runsFound) > 1 ? `<div class="warn">В <code>allure-results</code> ${recNum(r.runsFound)}
-      прогона — показан последний. Чистите папку перед запуском.</div>` : ''}
-    <div class="kv">
-      <div class="k">Эндпоинтов</div><div>${recNum(G.meta.endpoints)}${
-        s.endpoints == null ? '' : ` <span class="muted">· в отчёте ${recNum(s.endpoints)}</span>`}</div>
-      <div class="k">Прогон</div><div>${r.total ? `${recNum(r.passed)} из ${recNum(r.total)} зелёные` : 'нет allure-results'}</div>
-      ${r.total ? `<div class="k">Упало</div><div${failed ? ' data-css="color:var(--bad)"' : ''}>${failed}
-        <span class="muted">· failed ${recNum(r.failed)} + broken ${recNum(r.broken)}</span></div>` : ''}
-      ${r.wallMs != null ? `<div class="k">Время</div><div>${ms(r.wallMs)}</div>` : ''}
-      ${s.msP95 != null ? `<div class="k">Отклик p95</div><div>${ms(s.msP95)}</div>` : ''}
-      ${G.meta.requirements ? `<div class="k">Требования</div><div>${recNum(G.meta.requirementsCovered)} из ${
-        recNum(G.meta.requirements)} с тестами</div>` : ''}
-    </div>
-    ${miss.length ? `<section data-css="margin-top:14px"><h3>Чего не хватает чаще всего</h3>
-      <ul class="rows">${miss.map((x) => `<li class="click" data-goto-tab="endpoints" data-set="missing" data-val="${esc(x.tc)}">
-        <span><code>${esc(x.tc)}</code></span><span class="ev">${recNum(x.count)}</span>
-        <span class="bar"><i data-css="width:${(100 * recNum(x.count)) / top}%"></i></span></li>`).join('')}</ul>
-      <button class="more" data-goto-tab="matrix">Методика</button></section>` : ''}
-    ${feats.length ? `<section><h3>Где болит в прогоне</h3>
-      <ul class="rows">${feats.map(([name, cnt]) => `<li class="click" data-goto-tab="run" data-feature="${esc(name)}">
-        <span>${esc(name)}</span><span class="ev" data-css="color:var(--bad)">${recNum(cnt)}</span></li>`).join('')}</ul>
-      <button class="more" data-goto-tab="run">Весь прогон</button></section>` : ''}`;
+    <div class="badges"><span class="badge">${layerMode === 'links' ? 'Связи'
+      : layerMode === 'coverage' ? 'Покрытие' : 'Тесты'}</span>
+      <span class="badge">${G.nodes.length} узлов</span>
+      <span class="badge">${edgeList.length} связей</span></div>
+    <p class="muted">${esc(layerText)}</p>
+    <section><h3>Состав модели</h3><ul class="rows">${Object.entries(counts)
+      .filter(([, count]) => count).map(([label, count]) => `<li><span>${esc(label)}</span>
+        <span class="ev">${count}</span></li>`).join('')}</ul></section>
+    <p class="muted">Выберите узел мышью или через поиск: справа появятся его состояние,
+      проверки, требования и соседи. Клавиши 1/2/3 меняют визуализацию.</p>
+    ${layerMode === 'links' ? `<button class="more" data-atlas-all>${showAllLinks
+      ? 'Показать только цепочку выбранного' : 'Показать весь структурный набор'}</button>` : ''}
+    <button class="more" data-goto-tab="sources">Диагностика источников</button>`;
   body.querySelectorAll('[data-goto-tab]').forEach((el) => el.addEventListener('click', () => {
-    document.dispatchEvent(new CustomEvent('atlas:goto', { detail: {
-      tab: el.dataset.gotoTab, set: el.dataset.set, val: el.dataset.val, feature: el.dataset.feature,
-    } }));
+    document.dispatchEvent(new CustomEvent('atlas:goto', { detail: { tab: el.dataset.gotoTab } }));
   }));
+  const all = body.querySelector('[data-atlas-all]');
+  if (all) all.addEventListener('click', () => {
+    showAllLinks = !showAllLinks;
+    const checkbox = document.getElementById('all-links');
+    if (checkbox) checkbox.checked = showAllLinks;
+    draw();
+    renderSummary();
+  });
 }
 
 /* ------------------------------------------------------------------ шапка */
 /* Строка под шапкой — только оговорки о данных. Счётчики узлов и связей ушли:
  * они ничего не говорили о системе, а место занимали первым. */
 function renderStats() {
-  document.getElementById('stats').innerHTML = artifactWarning();
+  const stats = document.getElementById('stats');
+  if (stats) stats.innerHTML = artifactWarning();
   const badge = document.getElementById('run-badge');
   if (badge) {
     const n = recNum((G.run || {}).failed) + recNum((G.run || {}).broken);
@@ -1714,23 +1844,37 @@ function artifactWarning() {
   return out.join('');
 }
 
-/* Пилюли над картой: легенда и фильтр сразу. Нажатая гасит остальные эндпоинты. */
-const PILLS = [
-  ['', '', 'Все'], ['ok', 'ok', 'покрыто'], ['part', 'part', 'частично'],
-  ['none', 'none', 'нет тестов'], ['unseen', 'unseen', 'нет в отчёте'], ['fail', 'fail', 'упало'],
-];
+/* Легенда и фильтры принадлежат активному слою: один ряд никогда не смешивает
+ * покрытие и результаты тестов. */
+const LAYER_PILLS = {
+  links: [['', '', 'Все']],
+  coverage: [
+    ['', '', 'Все'], ['ok', 'ok', 'покрыто'], ['part', 'part', 'частично'],
+    ['none', 'none', 'нет тестов'], ['unseen', 'unseen', 'нет в отчёте'],
+  ],
+  tests: [
+    ['', '', 'Все'], ['passed', 'ok', 'прошли'], ['fail', 'fail', 'есть падения'],
+    ['none', 'unseen', 'не вызывались'],
+  ],
+};
+function layerPills() { return LAYER_PILLS[layerMode] || LAYER_PILLS.links; }
 function renderPills(countsOnly) {
   const box = document.getElementById('pills');
   if (!box || !G) return;
   const api = G.nodes.filter((n) => n.layer === 'api');
-  const count = (k) => (!k ? api.length : (k === 'fail'
-    ? api.filter(isFailed).length
-    : api.filter((n) => Map2D.cov(n) === k).length));
-  // «нет в отчёте» пропадает из ряда при нулевом счёте — нажатой невидимой ей не быть
+  const count = (k) => {
+    if (!k) return api.length;
+    if (k === 'fail') return api.filter(isFailed).length;
+    if (layerMode === 'tests') {
+      if (k === 'passed') return api.filter((n) => n.meta.runStatus === 'passed' || runTouched.has(n.id)).length;
+      if (k === 'none') return api.filter((n) => !isFailed(n) && n.meta.runStatus !== 'passed'
+        && !runTouched.has(n.id)).length;
+    }
+    return api.filter((n) => Map2D.cov(n) === k).length;
+  };
   if (pill === 'unseen' && !count(pill)) pill = '';
-  const shownKeys = PILLS.filter(([k]) => k !== 'unseen' || count(k)).map(([k]) => k).join(',');
-  // На тике прогона меняются только числа — кнопки не пересобираются, иначе
-  // клик между mousedown и mouseup терялся, а фокус с клавиатуры сбрасывался
+  const shownKeys = layerMode + ':' + layerPills().filter(([k]) => k !== 'unseen' || count(k))
+    .map(([k]) => k).join(',');
   if (countsOnly && box.dataset.keys === shownKeys) {
     box.querySelectorAll('[data-pill]').forEach((b) => {
       const el = b.querySelector('b');
@@ -1739,13 +1883,15 @@ function renderPills(countsOnly) {
     return;
   }
   box.dataset.keys = shownKeys;
-  box.innerHTML = PILLS.filter(([k]) => k !== 'unseen' || count(k)).map(([k, sw, label]) => `<button class="pill" data-pill="${k}"
+  box.innerHTML = layerPills().filter(([k]) => k !== 'unseen' || count(k)).map(([k, sw, label]) => `<button class="pill" data-pill="${k}"
     aria-pressed="${pill === k}" title="${k ? 'Оставить ярким только это' : 'Снять подсветку'}">${
     sw ? `<span class="sw sw-${sw}"></span>` : ''}${label} <b>${count(k)}</b></button>`).join('');
   box.querySelectorAll('[data-pill]').forEach((el) => el.addEventListener('click', () => {
     pill = pill === el.dataset.pill ? '' : el.dataset.pill;
     renderPills(); draw();
   }));
+  const links = document.getElementById('all-links-wrap');
+  if (links) links.hidden = layerMode !== 'links';
   const note = document.getElementById('filter-note');
   if (note) {
     const shown = filterFn ? api.filter(filterFn).length : 0;
@@ -1781,6 +1927,18 @@ function renderSceneHint() {
   if (selected) {
     el.textContent = `Цепочка ${selected.label.slice(0, 60)}: сплошная — снято на прогоне, `
       + 'штрих — объявлено, точки — выведено (по окну теста, из логов). Esc — снять выделение.';
+  } else if (layerMode === 'links' && showAllLinks) {
+    el.textContent = `Все структурные связи · ${edgeList.length}. Нажмите узел — его цепочка; `
+      + 'снимите «Все связи», чтобы вернуть спокойный обзор.';
+  } else if (layerMode === 'tests' && !selected) {
+    el.textContent = 'Слой «Тесты»: зелёный — прошёл, красный — есть падения, контур — не вызывался '
+      + 'в выбранном прогоне. Нажмите узел для деталей.';
+  } else if (layerMode === 'coverage' && !selected) {
+    el.textContent = 'Слой «Покрытие»: накопленные проверки без дублей; слой «Тесты» — отдельный '
+      + 'срез выбранного прогона. Нажмите узел для деталей.';
+  } else if (mode === 'ring') {
+    el.textContent = 'Объёмное кольцо: перетаскивание — поворот, Shift — сдвиг, колесо — масштаб. '
+      + 'API по секторам, шина и хранилища внутри. Нажмите узел — его связи.';
   } else if (mode === 'volume') {
     el.textContent = 'Перетаскивание — поворот, Shift — сдвиг, колесо — масштаб. '
       + 'Нажмите на объект — покажем его цепочку.';
@@ -1804,25 +1962,49 @@ bind('refresh', 'click', async (e) => {
 });
 bind('close', 'click', closePanel);
 
-/* Вид карты: «Слои» или «Объём». Выбранный узел и подсветка переходят в новый вид. */
+/* Вид карты: «Слои», «Объём» или «Кольцо». Выбор узла переходит в новый вид. */
 function setMode(next) {
-  if (next !== 'map' && next !== 'volume') return;
+  if (next !== 'map' && next !== 'volume' && next !== 'ring') return;
   if (mode === next) return;
   mode = next;
   document.querySelectorAll('[data-view]').forEach((x) =>
     x.setAttribute('aria-pressed', String(x.dataset.view === next)));
-  cv.hidden = mode !== 'volume';
-  mapHost.hidden = mode === 'volume';
-  mapWrap.classList.toggle('volume', mode === 'volume');
+  cv.hidden = mode === 'map';
+  mapHost.hidden = mode !== 'map';
+  mapWrap.classList.toggle('volume', mode !== 'map');
   tip.style.display = 'none';
   hover = null;
-  if (mode === 'volume') { view = { rx: 0.42, ry: MAP_YAW, zoom: 1, ox: 0, oy: 0 }; fitView(); }
+  layout();
+  if (mode !== 'map') {
+    view = { rx: mode === 'ring' ? 0.72 : 0.42, ry: MAP_YAW, zoom: 1, ox: 0, oy: 0 };
+    fitView();
+  }
   draw();
 }
 document.querySelectorAll('[data-view]').forEach((el) =>
   el.addEventListener('click', () => setMode(el.dataset.view)));
 
-window.addEventListener('resize', () => { if (mode === 'volume') { fitView(); draw(); } });
+function setLayerMode(next) {
+  if (!['links', 'coverage', 'tests'].includes(next) || layerMode === next) return;
+  layerMode = next;
+  pill = '';
+  document.querySelectorAll('[data-layer]').forEach((el) =>
+    el.setAttribute('aria-pressed', String(el.dataset.layer === next)));
+  renderPills();
+  if (!selected) renderSummary();
+  draw();
+}
+document.querySelectorAll('[data-layer]').forEach((el) =>
+  el.addEventListener('click', () => setLayerMode(el.dataset.layer)));
+bind('all-links', 'change', (e) => {
+  showAllLinks = e.target.checked;
+  if (!selected) renderSummary();
+  draw();
+});
+
+window.addEventListener('resize', () => {
+  if (mode !== 'map') { fitView(); draw(); }
+});
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && selected && !palEl.classList.contains('on')) closePanel();
 });
@@ -1881,7 +2063,7 @@ function renderAc() {
 
 /* Подвести «Объём» к узлу: иначе выбор срабатывает, а узел остаётся за кадром. */
 function focusNode(n, { zoom = Math.max(0.75, Math.min(1.15, view.zoom * 1.5)) } = {}) {
-  if (!n || mode !== 'volume') return;
+  if (!n || mode === 'map') return;
   const p = project(nodeTop(n));
   const cx = PAD.left + (cv.clientWidth - PAD.left - PAD.right) / 2;
   const cy = PAD.top + (cv.clientHeight - PAD.top - PAD.bottom) / 2;
@@ -1929,6 +2111,7 @@ function paletteCommands() {
   const cmds = [
     { kind: 'вид', label: 'Слои', hint: '1', run: () => { goSection('map'); setMode('map'); } },
     { kind: 'вид', label: 'Объём', hint: '2', run: () => { goSection('map'); setMode('volume'); } },
+    { kind: 'вид', label: 'Кольцо', hint: '3', run: () => { goSection('map'); setMode('ring'); } },
   ];
   (window.vehaSections || []).forEach(([tab, label]) => cmds.push({
     kind: 'раздел', label, run: () => goSection(tab),
@@ -1950,22 +2133,53 @@ function openPalette() {
 }
 function closePalette() { palEl.classList.remove('on'); }
 
+function paletteScore(command, query) {
+  const label = command.label.toLowerCase();
+  const hint = (command.hint || '').toLowerCase();
+  const kind = (command.kind || '').toLowerCase();
+  if (label === query) return 0;
+  if (label.startsWith(query)) return 1;
+  if (kind.startsWith(query)) return 2;
+  if (label.includes(query)) return 3;
+  if (hint.includes(query)) return 4;
+  let position = 0;
+  for (const ch of query) {
+    position = label.indexOf(ch, position);
+    if (position < 0) return 99;
+    position += 1;
+  }
+  return 5 + Math.min(10, label.length - query.length) / 100;
+}
+
 function runPalette(text) {
   const q = text.trim().toLowerCase();
   const all = paletteCommands();
   palItems = (q
-    ? all.filter((c) => (c.label + ' ' + (c.hint || '')).toLowerCase().includes(q))
+    ? all.map((command) => ({ command, score: paletteScore(command, q) }))
+      .filter((item) => item.score < 99)
+      .sort((a, b) => a.score - b.score
+        || a.command.kind.localeCompare(b.command.kind)
+        || a.command.label.localeCompare(b.command.label))
+      .map((item) => item.command)
     : all.slice(0, 12)).slice(0, 40);
   palSel = 0;
   renderPalette();
 }
 function renderPalette() {
-  palList.innerHTML = palItems.map((c, i) => `
-    <div class="${i === palSel ? 'sel' : ''}" data-pal="${i}">
+  let previousKind = '';
+  const groups = [];
+  palItems.forEach((c, i) => {
+    if (c.kind !== previousKind) {
+      previousKind = c.kind;
+      groups.push(`<div class="pal-group">${esc(c.kind)}</div>`);
+    }
+    groups.push(`<div class="pal-item ${i === palSel ? 'sel' : ''}" data-pal="${i}">
       <span class="kindtag">${esc(c.kind)}</span>
       <span>${esc(c.label)}</span>
       <span class="hintk">${esc(c.hint || '')}</span>
-    </div>`).join('') || '<div class="hintk" data-css="padding:14px 18px">ничего не нашлось</div>';
+    </div>`);
+  });
+  palList.innerHTML = groups.join('') || '<div class="hintk" data-css="padding:14px 18px">ничего не нашлось</div>';
   palList.querySelectorAll('[data-pal]').forEach((el) =>
     el.addEventListener('mousedown', (e) => {
       e.preventDefault();
@@ -1986,7 +2200,7 @@ window.addEventListener('mousedown', (e) => {
   if (palEl.classList.contains('on') && !palEl.contains(e.target)) closePalette();
 });
 
-/* Горячие клавиши: «/» — поиск, Ctrl+K — палитра, «1/2» — вид карты. */
+/* Горячие клавиши: «/» — поиск, Ctrl+K — палитра, «1/2/3» — вид карты. */
 window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     openPalette(); e.preventDefault(); return;
@@ -1996,6 +2210,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '/') { qEl.focus(); e.preventDefault(); }
   else if (e.key === '1') { goSection('map'); setMode('map'); }
   else if (e.key === '2') { goSection('map'); setMode('volume'); }
+  else if (e.key === '3') { goSection('map'); setMode('ring'); }
 });
 
 // служебный хук для dock.js и для консоли
@@ -2011,11 +2226,12 @@ window.atlas = {
   setFilter(fn) { filterFn = fn; renderPills(); draw(); },
   redraw() { draw(); },
   /* раздел «Карта» снова на экране: размеры могли смениться, пока он был скрыт */
-  shown() { if (mode === 'volume') fitView(); draw(); },
+  shown() { if (mode !== 'map') fitView(); draw(); },
   refit() { fitView(); draw(); },
   setCamDist(v) { CAM_DIST = v; fitView(); draw(); return CAM_DIST; },
   get view() { return view; },
   get graph() { return G; },
+  diagnostics() { return artifactWarning(); },
   focus(id) { const n = index[id]; if (n) { openNode(n); focusNode(n); } return !!n; },
   get edgeList() { return edgeList; },
   visibleOf(n) { return visible(n); },
@@ -2046,6 +2262,10 @@ window.atlas = {
   },
   chainInfo(id) { const c = chain(id); return { flow: c.flow.size, related: c.related.size, edges: c.edges.size }; },
   get mode() { return mode; },
+  get layerMode() { return layerMode; },
+  get showAllLinks() { return showAllLinks; },
+  get ringLevels() { return ringScene ? ringScene.levels || [] : []; },
+  setLayerMode(v) { setLayerMode(v); },
   setMode(v) { setMode(v); },
   get placed() { return placed; },
   get zones() { return ZONES; },

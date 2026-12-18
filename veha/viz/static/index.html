@@ -3,25 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Веха — карта тестирования</title>
+<title>Веха — управление качеством</title>
 <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
 
-<!-- Одна строка, как у partest.ru: знак, шесть разделов, поиск. Всё остальное
-     живёт внутри раздела, а не в шапке. -->
+<!-- Рабочие разделы продукта. Обзор — самостоятельная страница, Атлас — один из них. -->
 <header class="app-header">
-  <a class="brand" href="#" data-section="map" title="Веха — карта">
+  <a class="brand" href="#/home" data-section="home" title="Веха — обзор качества">
     <svg viewBox="0 0 32 32" aria-hidden="true"><rect class="m-bg" width="32" height="32" rx="7"/><path class="m-p" d="M8 9.5V26M8 14.5a5 5 0 1 0 10 0a5 5 0 1 0 -10 0" fill="none" stroke-width="3" stroke-linecap="round"/><rect class="m-c" x="21.5" y="9" width="4.5" height="11" rx="1"/></svg>
     <span>Веха</span>
   </a>
   <nav class="groups" id="sections" aria-label="Разделы">
-    <button data-section="map" aria-current="page">Карта</button>
+    <button data-section="home" aria-current="page">Обзор</button>
+    <button data-section="run">Прогоны<b class="n" id="run-badge"></b></button>
     <button data-section="cov">Покрытие</button>
-    <button data-section="sys">Система</button>
+    <button data-section="map">Атлас</button>
     <button data-section="req">Требования</button>
-    <button data-section="run">Прогон<b class="n" id="run-badge"></b></button>
-    <button data-section="plugins">Плагины</button>
+    <button data-section="sys">Система</button>
   </nav>
   <span class="spacer"></span>
   <div class="search">
@@ -32,13 +31,27 @@
   <button class="btn" id="refresh" title="Пересобрать граф из артефактов">Обновить данные</button>
 </header>
 
-<!-- Оговорки о данных: область, непрочитанные артефакты, частичный прогон. Пусто — не видно. -->
-<div class="notes" id="stats"></div>
+<!-- Подразделы общие для страниц и сцены Атласа. -->
+<div class="subbar">
+  <nav class="subnav" id="dock-tabs" aria-label="Подразделы"></nav>
+  <span class="spacer"></span>
+  <button class="btn sm" id="dock-back" hidden>← назад</button>
+  <span class="muted" id="dock-note"></span>
+</div>
 
-<!-- Раздел «Карта»: сцена и постоянная колонка справа (сводка или карточка узла) -->
-<section class="view-map" id="view-map">
-  <div class="tools">
-    <div class="pills" id="pills" role="group" aria-label="Что подсветить"></div>
+<!-- Раздел «Атлас»: независимые слои данных, три визуализации и карточка узла. -->
+<section class="view-map" id="view-map" hidden>
+  <div class="tools atlas-tools">
+    <span class="lbl">Слой</span>
+    <span class="seg" id="atlas-layers" role="group" aria-label="Слой данных атласа">
+      <button data-layer="links" aria-pressed="true">Связи</button>
+      <button data-layer="coverage" aria-pressed="false">Покрытие</button>
+      <button data-layer="tests" aria-pressed="false">Тесты</button>
+    </span>
+    <label class="check all-links" id="all-links-wrap" title="Показать весь структурный набор; по умолчанию — только цепочка выбранного узла">
+      <input type="checkbox" id="all-links"> Все связи
+    </label>
+    <div class="pills" id="pills" role="group" aria-label="Фильтр активного слоя"></div>
     <span class="filter-note" id="filter-note" hidden></span>
     <span class="spacer"></span>
     <label class="lbl" for="domain">Домен</label>
@@ -47,6 +60,7 @@
     <span class="seg" role="group" aria-label="Вид карты">
       <button data-view="map" aria-pressed="true" title="Слои по ходу запроса (1)">Слои</button>
       <button data-view="volume" aria-pressed="false" title="Объёмная сцена (2)">Объём</button>
+      <button data-view="ring" aria-pressed="false" title="Радиальная сцена (3)">Кольцо</button>
     </span>
   </div>
   <div class="stage">
@@ -69,12 +83,6 @@
 <!-- Остальные разделы — страницы: подразделы сверху, содержимое ниже -->
 <section class="page" id="view-page" hidden>
   <div class="wrap">
-    <div class="subbar">
-      <nav class="subnav" id="dock-tabs" aria-label="Подразделы"></nav>
-      <span class="spacer"></span>
-      <button class="btn sm" id="dock-back" hidden>← назад</button>
-      <span class="muted" id="dock-note"></span>
-    </div>
     <!-- включённые фильтры эндпоинтов: видно, что включено, и снимается кликом -->
     <div class="chips pad-b" id="active-filters" hidden></div>
     <div id="dock-body"></div>
@@ -94,8 +102,10 @@
      (`veha/viz/assets.py`) — точной заменой строк в двойных кавычках ниже, по одной
      на файл: хостинг может кешировать JS и CSS надолго. -->
 <script src="static/api.js"></script>
+<script src="static/dashboard.js"></script>
 <script src="static/scene3d.js"></script>
 <script src="static/map2d.js"></script>
+<script src="static/ring3d.js"></script>
 <script src="static/atlas.js"></script>
 <script src="static/dock.js"></script>
 </body>

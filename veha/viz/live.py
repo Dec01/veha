@@ -166,6 +166,21 @@ class Live:
             return None, None, f"{CURRENT_FILE}: поколение не найдено или идёт через ссылку", ""
         return generation_dir, generation_dir / "logs", "", generation
 
+    def _previous_layout(self) -> Tuple[Optional[Path], Optional[Path], str]:
+        """Последнее валидное поколение для stale-режима, без смешения generations."""
+        if self.snapshot_dir is None:
+            return None, None, ""
+        root = self.snapshot_dir / "generations"
+        if not root.is_dir():
+            return None, None, ""
+        candidates = sorted((p for p in root.iterdir() if p.is_dir()),
+                            key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        for candidate in candidates:
+            if not _GENERATION_RE.fullmatch(candidate.name) or not local_to(self.cfg.root, candidate):
+                continue
+            return candidate, candidate / "logs", candidate.name
+        return None, None, ""
+
     def require_generation(self, generation: str) -> None:
         """Перепроверить явный pin перед cache hit или записью его отметки."""
         if generation:
@@ -180,6 +195,10 @@ class Live:
 
         def produce() -> Dict[str, Any]:
             snapshot_dir, _, layout_error, pinned = self._layout(generation)
+            stale_reason = ""
+            if snapshot_dir is None and not generation:
+                snapshot_dir, _, pinned = self._previous_layout()
+                stale_reason = layout_error
             if snapshot_dir is None:
                 return {"enabled": False, "containers": [], "total": 0,
                         "down": 0, "restarting": 0, "generation": pinned,
@@ -217,6 +236,9 @@ class Live:
             }
             if not doc:
                 result["note"] = f"снимка нет: {CONTAINERS_FILE} в {snapshot_dir.name}/"
+            if stale_reason:
+                result["stale"] = True
+                result["staleReason"] = stale_reason
             return result
 
         key = "containers" + (":" + generation if generation else "")
@@ -228,6 +250,13 @@ class Live:
         if self.snapshot_dir is None and self.logs_dir is None and not generation:
             return {"lines": [], "note": self._logs_missing, "generation": ""}
         _, logs_dir, layout_error, pinned = self._layout(generation)
+        stale_reason = ""
+        if layout_error and not generation:
+            _, previous_logs, previous_generation = self._previous_layout()
+            if previous_logs is not None:
+                logs_dir, pinned = previous_logs, previous_generation
+                stale_reason = layout_error
+                layout_error = ""
         if layout_error:
             return {"lines": [], "note": layout_error, "generation": pinned}
         if logs_dir is None:
@@ -242,7 +271,8 @@ class Live:
                  path.read_text(encoding="utf-8", errors="replace").splitlines()][-tail:]
         bad = [ln for ln in lines if _ERROR_RE.search(ln)]
         return {"lines": lines, "errors": bad[-40:], "errorCount": len(bad),
-                "generation": pinned}
+                "generation": pinned,
+                **({"stale": True, "staleReason": stale_reason} if stale_reason else {})}
 
     # ----------------------------------------------------------------- МРы
     def _checks(self) -> Dict[str, dict]:
@@ -274,6 +304,10 @@ class Live:
 
         def produce() -> Dict[str, Any]:
             snapshot_dir, _, layout_error, pinned = self._layout(generation)
+            stale_reason = ""
+            if snapshot_dir is None and not generation:
+                snapshot_dir, _, pinned = self._previous_layout()
+                stale_reason = layout_error
             if snapshot_dir is None:
                 return {"enabled": False, "mrs": [], "generation": pinned,
                         "note": f"{layout_error} — очереди нет"}
@@ -303,7 +337,7 @@ class Live:
             return {
                 "enabled": True,
                 "generation": pinned,
-                "at": time.time(),
+                "at": doc.get("scannedAt") or time.time(),
                 "project": doc.get("project") or "",
                 "warn": "",
                 "opened": sum(1 for m in out if m["state"] == "opened"),
@@ -311,6 +345,7 @@ class Live:
                 "unchecked": sum(1 for m in out
                                  if m["state"] == "merged" and not m["check"]),
                 "mrs": out,
+                **({"stale": True, "staleReason": stale_reason} if stale_reason else {}),
             }
 
         key = "mrs" + (":" + generation if generation else "")

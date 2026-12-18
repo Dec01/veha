@@ -273,3 +273,24 @@ def test_legacy_pin_does_not_switch_when_manifest_appears(small_root):
                      params={"generation": generation}).json()
     assert mrs["generation"] == generation and mrs["mrs"][0]["title"] != "new"
     assert log["generation"] == generation and log["lines"] == ["legacy log"]
+
+
+
+def test_invalid_current_returns_previous_generation_with_stale_reason(small_root):
+    _write_generation(small_root, "gold", "old")
+    (small_root / "live" / "current.json").write_text(json.dumps({
+        "schemaVersion": 1, "generation": "missing",
+    }), encoding="utf-8")
+    client = make_client(small_root)
+
+    containers = client.get("/api/live/containers", params={"ttl": 0}).json()
+    mrs = client.get("/api/live/mrs", params={"ttl": 0}).json()
+    log = client.get("/api/live/container/storefront-api/logs").json()
+    assert containers["containers"][0]["name"] == "old"
+    assert containers["stale"] is True
+    assert containers["staleReason"]
+    assert containers["at"] == "old"
+    assert mrs["mrs"][0]["title"] == "old"
+    assert mrs["stale"] is True
+    assert log["lines"] == ["log old"]
+    assert log["stale"] is True

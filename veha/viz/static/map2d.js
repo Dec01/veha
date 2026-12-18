@@ -59,6 +59,13 @@ window.Map2D = (function () {
     return 'unseen';
   }
 
+  function runCov(n) {
+    const status = (n.meta || {}).runStatus;
+    if (status === 'failed' || status === 'broken') return 'run-fail';
+    if (status === 'passed') return 'ok';
+    return 'unseen';
+  }
+
   /* Происхождение связи. Красная линия Вехи — догадка подписана догадкой — на
    * карте держится начертанием:
    *   measured — снято на прогоне и привязано к вызову (UI-рекордер, `direct`);
@@ -191,8 +198,9 @@ window.Map2D = (function () {
    * секунду, и пересобирать ради этого карту нельзя (подсказка под курсором гасла). */
   function markCls(n, state) {
     let c = '';
-    if (n.layer === 'api' && (n.meta.runStatus === 'failed' || (state.runFailed && state.runFailed.has(n.id)))) c += ' m-fail';
-    if (state.runTouched && state.runTouched.has(n.id)) c += ' m-touch';
+    if (state.layerMode === 'tests' && n.layer === 'api'
+        && (n.meta.runStatus === 'failed' || (state.runFailed && state.runFailed.has(n.id)))) c += ' m-fail';
+    if (state.layerMode === 'tests' && state.runTouched && state.runTouched.has(n.id)) c += ' m-touch';
     const live = state.liveOf ? state.liveOf(n) : '';
     if (live === 'down') c += ' m-down';
     else if (live === 'restart') c += ' m-restart';
@@ -301,22 +309,30 @@ window.Map2D = (function () {
       let yy = TOP - 6;
       c.items.sort((a, b) => declaredOrder.get(a) - declaredOrder.get(b)).forEach((b) => {
         const x0 = c.x;
+        const testsLayer = state.layerMode === 'tests';
+        const linksLayer = state.layerMode === 'links';
         // правилом отчёта: при `meta.avgRule: 2` строки exception вне среднего, как у partest
-        const avg = window.vehaApi.coverageAverage(G, b.eps).value;
-        const cnt = { ok: 0, part: 0, none: 0, unseen: 0 };
-        b.eps.forEach((n) => { cnt[cov(n)] += 1; });
+        const avg = testsLayer || linksLayer ? null : window.vehaApi.coverageAverage(G, b.eps).value;
+        const cnt = { ok: 0, part: 0, none: 0, unseen: 0, 'run-fail': 0 };
+        b.eps.forEach((n) => { cnt[linksLayer ? 'none' : (testsLayer ? runCov(n) : cov(n))] += 1; });
         const failed = b.eps.filter((n) => n.meta.runStatus === 'failed').length;
-        const full = `${b.eps.length}${avg == null ? '' : ` · ${fmt(avg)} %`}${failed ? ` · ${failed} упало` : ''}`;
-        const showAvg = avg != null && BLOCK_W - 8 - twMono(full, 11.5) >= twSans(b.label, 13);
-        const right = `${b.eps.length}${showAvg ? ` · ${fmt(avg)} %` : ''}${failed ? ` · ${failed} упало` : ''}`;
+        const passed = b.eps.filter((n) => n.meta.runStatus === 'passed').length;
+        const full = linksLayer ? `${b.eps.length} эндпоинтов`
+          : testsLayer ? `${b.eps.length} · ${passed} зелёных${failed ? ` · ${failed} упало` : ''}`
+          : `${b.eps.length}${avg == null ? '' : ` · ${fmt(avg)} %`}${failed ? ` · ${failed} упало` : ''}`;
+        const showAvg = !testsLayer && !linksLayer && avg != null
+          && BLOCK_W - 8 - twMono(full, 11.5) >= twSans(b.label, 13);
+        const right = testsLayer || linksLayer ? full
+          : `${b.eps.length}${showAvg ? ` · ${fmt(avg)} %` : ''}${failed ? ` · ${failed} упало` : ''}`;
         const labelMax = BLOCK_W - 8 - twMono(right, 11.5);
         out.push(`<g class="m-dom"${b.key ? ` data-dom="${esc(b.key)}"` : ''}>${tip([b.label,
-          avg == null ? '' : `покрытие в среднем ${fmt(avg)} %`])}
+          linksLayer ? `${b.eps.length} эндпоинтов`
+            : testsLayer ? `${passed} прошло · ${failed} с падениями`
+            : (avg == null ? '' : `покрытие в среднем ${fmt(avg)} %`)])}
           <text class="m-grp" x="${x0}" y="${yy + 10}">${esc(fit(b.label, labelMax, 13, false))}</text>
-          <text class="m-grpn" x="${x0 + BLOCK_W - 4}" y="${yy + 10}" text-anchor="end">${b.eps.length}${
-            showAvg ? ` · ${fmt(avg)} %` : ''}${failed ? ` · <tspan class="f">${failed} упало</tspan>` : ''}</text></g>`);
+          <text class="m-grpn" x="${x0 + BLOCK_W - 4}" y="${yy + 10}" text-anchor="end">${esc(right)}</text></g>`);
         let bx = x0;
-        ['ok', 'part', 'none', 'unseen'].forEach((st) => {
+        ['ok', 'part', 'none', 'unseen', 'run-fail'].forEach((st) => {
           const w = (BLOCK_W - 4) * cnt[st] / b.eps.length;
           if (w > 0) {
             out.push(`<rect class="m-bar-${st}" x="${bx.toFixed(1)}" y="${yy + 17}" width="${Math.max(w - 1, 0.5).toFixed(1)}" height="3" rx="1"/>`);
@@ -327,13 +343,14 @@ window.Map2D = (function () {
           const x = x0 + (i % PER_ROW) * PITCH;
           const y2 = yy + 30 + Math.floor(i / PER_ROW) * PITCH;
           const m = n.meta;
-          const st = cov(n);
+          const st = linksLayer ? 'none' : (testsLayer ? runCov(n) : cov(n));
+          const coverageTip = `${m.service || '—'} · ${st === 'unseen' ? 'нет в отчёте покрытия'
+            : `покрытие ${fmt(m.coverage, Number.isInteger(num(m.coverage)) ? 0 : 1)} %`}`;
+          const runTip = m.runStatus === 'failed' ? `есть падения: ${num(m.runFailed)} из ${num(m.runTotal)}`
+            : (m.runStatus === 'passed' ? 'прогон зелёный' : 'в прогоне не вызывался');
           out.push(`<g ${nodeAttrs(n)}>${tip([
-            n.label,
-            `${m.service || '—'} · ${st === 'unseen' ? 'нет в отчёте покрытия'
-              : `покрытие ${fmt(m.coverage, Number.isInteger(num(m.coverage)) ? 0 : 1)} %`}`,
-            m.runStatus === 'failed' ? `упал в прогоне: ${num(m.runFailed)} из ${num(m.runTotal)}`
-              : (m.runStatus === 'passed' ? 'прогон зелёный' : 'в прогоне не вызывался'),
+            n.label, linksLayer ? (m.service || '—') : (testsLayer ? runTip : coverageTip),
+            testsLayer || linksLayer ? '' : runTip,
           ])}<rect class="m-${st}" x="${x}" y="${y2}" width="${SQ}" height="${SQ}" rx="2"/>
             <rect class="m-ring" x="${x - 2}" y="${y2 - 2}" width="${SQ + 4}" height="${SQ + 4}" rx="3"/>
             <circle class="m-touchdot" cx="${x + SQ / 2}" cy="${y2 + SQ + 3.5}" r="1.6"/></g>`);
@@ -575,6 +592,6 @@ window.Map2D = (function () {
     rz = requestAnimationFrame(() => { if (lastState && host && host.offsetParent) render(lastState); });
   });
 
-  return { mount, setGraph, render, marks, preview, chainOf, edgesToChain, evidence, EV_TEXT, cov, nodeEl,
+  return { mount, setGraph, render, marks, preview, chainOf, edgesToChain, evidence, EV_TEXT, cov, runCov, nodeEl,
            get touched() { return touched; } };
 }());

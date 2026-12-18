@@ -650,3 +650,59 @@ def test_partial_rerun_custom_bracket_title_does_not_create_duplicate(tmp_path):
     assert names == {"Проверка [smoke]"}
     assert [t["variant"] for t in loaded.allure["tests"]] == [nodeid]
     assert set(loaded.allure["calls"]) == {"api:GET /api/new"}
+
+
+
+def test_cumulative_coverage_unions_checks_without_duplicates_or_losing_history():
+    old = {
+        "method": "GET", "path": "/api/users", "executed": ["RequestDefault"],
+        "missing": ["RequestNotFound"], "coverage": 50, "status": "partial", "calls": 1,
+        "coverageRuns": ["run-a"], "lastRun": {"id": "run-a", "suite": "smoke"},
+    }
+    new = {
+        "method": "GET", "path": "/api/users", "executed": ["RequestNotFound"],
+        "missing": ["RequestDefault"], "coverage": 50, "status": "partial", "calls": 2,
+        "lastRun": {"id": "run-b", "suite": "smoke"},
+    }
+    merged = map_state._merge_endpoint(old, new)
+    assert merged["executed"] == ["RequestDefault", "RequestNotFound"]
+    assert merged["missing"] == []
+    assert merged["coverage"] == 100
+    assert merged["status"] == "full"
+    assert merged["calls"] == 3
+    assert merged["coverageRuns"] == ["run-a", "run-b"]
+    assert merged["lastRun"] == new["lastRun"]
+
+    repeated = map_state._merge_endpoint(merged, new)
+    assert repeated["executed"] == merged["executed"]
+    assert repeated["coverageRuns"] == ["run-a", "run-b"]
+
+    partial = map_state._merge_endpoint(merged, {
+        "method": "GET", "path": "/api/users", "executed": [],
+        "missing": ["RequestPermissions"], "coverage": 0, "status": "empty",
+        "lastRun": {"id": "run-c", "suite": "smoke"},
+    })
+    assert partial["coverage"] == 66.67
+    assert partial["status"] == "partial"
+    assert partial["missing"] == ["RequestPermissions"]
+    assert partial["coverageRuns"] == ["run-a", "run-b", "run-c"]
+
+
+def test_cumulative_summary_is_separate_from_selected_report():
+    endpoints = [{
+        "method": "GET", "path": "/api/users", "service": "users", "serviceLabel": "Users",
+        "executed": ["RequestDefault", "RequestNotFound"], "missing": [],
+        "coverage": 100, "status": "full", "calls": 3,
+    }]
+    selected = {"summary": {"avg": 50}, "meta": {"avgRule": 2}}
+    extras = map_state._coverage_summary(
+        endpoints, selected, selected, run_ids={"run-a", "run-b"},
+        updated_at=123.0, full_api=False)
+    assert extras["summary"]["avg"] == 100
+    assert extras["summary"]["cumulative"] is True
+    assert extras["summary"]["runCount"] == 2
+    assert extras["summary"]["fullBaseline"] is False
+    assert extras["summary"]["msP95"] is None
+    assert extras["selected"] == selected
+    assert extras["services"][0]["avgCoverage"] == 100
+    assert extras["runIds"] == ["run-a", "run-b"]

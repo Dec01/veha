@@ -110,6 +110,21 @@ window.vehaApi = (function () {
              tests: rows.slice(0, Math.max(1, Math.min(limit || 400, 2000))) };
   }
 
+  function filterCases(d, status, q, suite, limit, offset) {
+    const low = (q || '').trim().toLowerCase();
+    let rows = d.items || [];
+    if (status) rows = rows.filter((item) => status === 'issues'
+      ? ['failed', 'broken'].includes(item.status) : item.status === status);
+    if (suite) rows = rows.filter((item) => item.suite === suite);
+    if (low) rows = rows.filter((item) => `${item.name || ''} ${item.nodeid || ''} ${
+      item.feature || ''} ${item.parentSuite || ''} ${item.suiteLabel || ''}`.toLowerCase().includes(low));
+    const start = Math.max(0, offset || 0);
+    const size = Math.max(1, Math.min(limit || 200, 2000));
+    const items = rows.slice(start, start + size);
+    return { summary: d.summary, suites: d.suites || [], total: rows.length,
+      offset: start, limit: size, truncated: start + items.length < rows.length, items };
+  }
+
   /* Кнопка действия, которому нужен сервер: в снимке — выключена и подписана. */
   function offline(label, cls) {
     return `<button class="${cls || 'act sm'}" disabled title="${OFFLINE}: нужен сервер veha">`
@@ -204,6 +219,15 @@ window.vehaApi = (function () {
         || { files: d.names || [], name: key, lines: [], note: `нет лога ${key}` };
       // В снимке хранится одна порция; повторный запрос не должен prepend'ить её же.
       return { ...found, hasMore: false };
+    },
+
+    async testCases(status, q, suite, limit = 200, offset = 0) {
+      if (!STATIC) {
+        const params = new URLSearchParams({ status: status || '', q: q || '',
+          suite: suite || '', limit: String(limit), offset: String(offset) });
+        return json('/api/test-cases?' + params);
+      }
+      return filterCases(await file('api/test-cases.json'), status, q, suite, limit, offset);
     },
 
     async tests(status, q, limit, run) {

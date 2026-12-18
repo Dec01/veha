@@ -11,6 +11,9 @@ import pytest
 from veha import allure_store
 from veha.allure_store import AllureStoreError, publish, recover
 
+_REAL_CREATE_LINK = allure_store._create_link
+_REAL_READ_LINK = allure_store._read_link
+
 
 def _results(root: Path, value: str) -> Path:
     path = root / f"input-{value}"
@@ -110,6 +113,31 @@ def test_three_publications_keep_the_previous_and_current_snapshot(tmp_path):
     history = (_latest(scope) / "history" / "marker.txt").read_text(encoding="utf-8")
     assert history == "one\ntwo\nthree\n"
     assert (scope / "raw" / third.run_id / "result.json").read_text(encoding="utf-8") == "three"
+
+
+def test_windows_junction_replaces_symlink_when_privilege_is_missing(tmp_path, monkeypatch):
+    if os.name != "nt":
+        pytest.skip("junction — Windows-специфичный fallback")
+    monkeypatch.setattr(allure_store, "_create_link", _REAL_CREATE_LINK)
+    monkeypatch.setattr(allure_store, "_read_link", _REAL_READ_LINK)
+
+    def denied(*args, **kwargs):
+        raise OSError(1314, "Клиент не обладает требуемыми правами")
+
+    monkeypatch.setattr(allure_store.os, "symlink", denied)
+    result = _publish(tmp_path, "junction")
+    scope = _scope(tmp_path)
+    assert result.report_status == "published"
+    assert allure_store._read_latest(scope) == result.run_id
+    assert _latest(scope).name == result.run_id
+    assert (_latest(scope) / "index.html").read_text(encoding="utf-8") == "junction"
+
+    second = _publish(tmp_path, "second")
+    assert second.report_status == "published"
+    assert allure_store._read_latest(scope) == second.run_id
+    assert (_latest(scope) / "index.html").read_text(encoding="utf-8") == "second"
+    assert (_latest(scope) / "history" / "marker.txt").read_text(
+        encoding="utf-8") == "junction\nsecond\n"
 
 
 def test_interleaved_suites_have_independent_history_raw_and_latest(tmp_path):

@@ -26,6 +26,7 @@ merge request'ы, шаги и вложения тестов, схему базы
     api/artifacts.json           /api/artifacts (путь к atlas.yaml — относительный)
     api/node/index.json          id узла → имя файла; api/node/<n>.json — /api/node/<id>
     api/tests.json               /api/tests без фильтра; фильтр — в браузере
+    api/test-cases.json          /api/test-cases: последние состояния выгруженного run
     api/test/<файл результата>   /api/test?file=…
     api/attachment/<имя>.json    /api/attachment/<имя> (текст); PNG — файлом без .json
     api/log.json                 /api/log для каждого лога из раздела `logs:`
@@ -393,6 +394,12 @@ def _build(root: Path, dest: Path, scope: Optional[Scope]) -> ExportReport:
             report.skipped.append(f"список тестов урезан сервером: {len(tests['tests'])} "
                                   f"из {tests['total']}")
         write("api/tests.json", dump(tests))
+        test_cases = api["/api/test-cases"](status="", q="", suite="", limit=2000,
+                                           offset=0, run=run_key)
+        if test_cases["truncated"]:
+            report.skipped.append(f"реестр тест-кейсов урезан: {len(test_cases['items'])} "
+                                  f"из {test_cases['total']}")
+        write("api/test-cases.json", dump(test_cases))
 
         # Raw выбранного прогона может лежать вне корня: файлы из него идут под тем
         # же замком (`_read_inside`), что и из корня. Путь зафиксирован выше и не

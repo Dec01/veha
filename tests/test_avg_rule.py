@@ -484,7 +484,8 @@ def test_other_error_reason_hides_the_data_root(small_root, fake_popen, monkeypa
 def test_map_blocks_average_through_the_rule():
     """Блоки доменов на карте считают среднее правилом отчёта, а не своим средним."""
     src = (REPO / "veha" / "viz" / "static" / "map2d.js").read_text(encoding="utf-8")
-    assert "const avg = window.vehaApi.coverageAverage(G, b.eps).value;" in src
+    assert "window.vehaApi.coverageAverage(G, b.eps).value" in src
+    assert "testsLayer || linksLayer ? null" in src
     assert "known.reduce" not in src and ".reduce((a, v) => a + Number(v)" not in src
 
 

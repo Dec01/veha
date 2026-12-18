@@ -34,7 +34,7 @@ from typing import Dict
 #: Что из `static/` грузит страница и что уезжает в снимок. Белый список, а не «всё из
 #: каталога»: случайный файл рядом со статикой (заметки, бэкап редактора) не должен
 #: попасть на сайт.
-STATIC_FILES = ("api.js", "scene3d.js", "map2d.js", "atlas.js", "dock.js", "style.css")
+STATIC_FILES = ("api.js", "dashboard.js", "scene3d.js", "map2d.js", "ring3d.js", "atlas.js", "dock.js", "style.css")
 #: Длина версии в адресе — как у сайта partest.ru: первые 10 знаков SHA-256.
 VERSION_LEN = 10
 

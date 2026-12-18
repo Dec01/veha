@@ -134,6 +134,100 @@ def _merge_records(old: Iterable[Any], new: Iterable[Any]) -> List[dict]:
     return list(out.values())
 
 
+def _merge_endpoint(old: Dict[str, Any], new: Dict[str, Any]) -> Dict[str, Any]:
+    """Объединить проверки одного endpoint без повторов и потери прежних наблюдений."""
+    old_executed = set(old.get("executed") or [])
+    new_executed = set(new.get("executed") or [])
+    expected = old_executed | new_executed | set(old.get("missing") or []) | set(new.get("missing") or [])
+    executed = sorted(old_executed | new_executed)
+    missing = sorted(expected - set(executed))
+    out = dict(new)
+    out["executed"] = executed
+    out["missing"] = missing
+    if new.get("status") == "exception":
+        out["status"] = "exception"
+        out["coverage"] = new.get("coverage")
+    elif expected:
+        out["coverage"] = round(100 * len(executed) / len(expected), 2)
+        out["status"] = "full" if not missing else ("partial" if executed else "empty")
+    else:
+        out["coverage"] = None
+        out["status"] = "unseen"
+    old_calls, new_calls = old.get("calls"), new.get("calls")
+    if isinstance(old_calls, (int, float)) and isinstance(new_calls, (int, float)):
+        out["calls"] = old_calls + new_calls
+    old_runs = list(old.get("coverageRuns") or [])
+    last_run = new.get("lastRun") or old.get("lastRun")
+    run_id = (last_run or {}).get("id") if isinstance(last_run, dict) else None
+    if run_id and run_id not in old_runs:
+        old_runs.append(run_id)
+    if old_runs:
+        out["coverageRuns"] = old_runs
+    if last_run:
+        out["lastRun"] = last_run
+    return out
+
+
+def _coverage_summary(endpoints: List[Dict[str, Any]], current_extras: Dict[str, Any],
+                      old_extras: Dict[str, Any], *, run_ids: set[str],
+                      updated_at: float, full_api: bool) -> Dict[str, Any]:
+    """Сводка накопленной карты; selected report сохраняется отдельным объектом."""
+    rule = ((current_extras.get("meta") or {}).get("avgRule")
+            or (old_extras.get("meta") or {}).get("avgRule") or 1)
+    scored = [e for e in endpoints if rule != 2 or e.get("status") != "exception"]
+    values = [float(e["coverage"]) for e in scored
+              if isinstance(e.get("coverage"), (int, float))]
+    avg = round(sum(values) / len(values), 2) if values else None
+    missing: Dict[str, int] = {}
+    for endpoint in endpoints:
+        for case in endpoint.get("missing") or []:
+            missing[case] = missing.get(case, 0) + 1
+    missing_top = [{"tc": case, "count": count} for case, count in
+                   sorted(missing.items(), key=lambda item: (-item[1], item[0]))]
+    services: Dict[str, Dict[str, Any]] = {}
+    for endpoint in endpoints:
+        key = endpoint.get("serviceLabel") or endpoint.get("service") or "—"
+        group = services.setdefault(key, {"key": key, "label": key, "totalEndpoints": 0,
+                                          "full": 0, "partial": 0, "empty": 0, "calls": 0,
+                                          "coverageValues": []})
+        group["totalEndpoints"] += 1
+        status = endpoint.get("status")
+        if status in ("full", "partial", "empty"):
+            group[status] += 1
+        if isinstance(endpoint.get("calls"), (int, float)):
+            group["calls"] += endpoint["calls"]
+        if isinstance(endpoint.get("coverage"), (int, float)) and (rule != 2 or status != "exception"):
+            group["coverageValues"].append(float(endpoint["coverage"]))
+    service_rows = []
+    for group in services.values():
+        values_ = group.pop("coverageValues")
+        group["avgCoverage"] = round(sum(values_) / len(values_), 2) if values_ else None
+        service_rows.append(group)
+    service_rows.sort(key=lambda row: row["label"])
+    run_count = len(run_ids)
+    extras = dict(old_extras or current_extras)
+    extras["summary"] = {
+        "avg": avg, "endpoints": len(endpoints),
+        "full": sum(e.get("status") == "full" for e in endpoints),
+        "partial": sum(e.get("status") == "partial" for e in endpoints),
+        "empty": sum(e.get("status") == "empty" for e in endpoints),
+        "calls": sum(e.get("calls") for e in endpoints
+                     if isinstance(e.get("calls"), (int, float))),
+        "msAvg": None, "msP95": None, "msMax": None,
+        "cumulative": True, "runCount": run_count, "updatedAt": updated_at,
+        "fullBaseline": full_api,
+    }
+    extras["missingTop"] = missing_top
+    extras["services"] = service_rows
+    extras["runs"] = {}
+    extras["selected"] = current_extras
+    extras["runIds"] = sorted(run_ids)
+    extras["meta"] = {**((old_extras or current_extras).get("meta") or {}),
+                      "cumulative": True, "runCount": run_count, "updatedAt": updated_at,
+                      "fullBaseline": full_api}
+    return extras
+
+
 def _current_artifact(doc: Dict[str, Any], kind: str, run_id: str, *, full: bool,
                       problems: List[str]) -> Dict[str, Any] | None:
     """Оставить наблюдения текущего прогона, не импортируя историю append-артефакта.
@@ -278,17 +372,28 @@ def update(cfg: Config, scope: Scope, suite: Any, *, run_id: str = "") -> None:
         calls.setdefault(eid, []).extend(records)
 
     old_cov = list(((old.get("coverage") or {}).get("endpoints")) or [])
+    observation = {"id": run_id, "suite": getattr(suite, "key", "")} if run_id else {}
+    current_rows = [dict(e, id=e.get("id") or core_sources.api_id(
+        e.get("method", ""), e.get("path", "")), lastRun=observation)
+        for e in current.coverage.values()]
     if full and scope_name == "api":
-        endpoints = [dict(e, id=e.get("id") or core_sources.api_id(
-            e.get("method", ""), e.get("path", ""))) for e in current.coverage.values()]
-        extras = dict(current.coverage_extras)
+        endpoints = current_rows
+        run_ids = {run_id} if run_id else set()
     else:
         by_id = {e.get("id") or core_sources.api_id(e.get("method", ""), e.get("path", "")): e
                  for e in old_cov if isinstance(e, dict)}
-        for eid, endpoint in current.coverage.items():
-            by_id[eid] = dict(endpoint, id=eid)
+        for endpoint in current_rows:
+            eid = endpoint["id"]
+            by_id[eid] = _merge_endpoint(by_id.get(eid) or {}, endpoint)
         endpoints = list(by_id.values())
-        extras = dict((old.get("coverage") or {}).get("extras") or current.coverage_extras)
+        run_ids = set((old.get("coverage") or {}).get("runIds") or [])
+        if run_id:
+            run_ids.add(run_id)
+    updated_at = time.time()
+    extras = _coverage_summary(
+        endpoints, dict(current.coverage_extras),
+        dict((old.get("coverage") or {}).get("extras") or current.coverage_extras),
+        run_ids=run_ids, updated_at=updated_at, full_api=bool(full and scope_name == "api"))
 
     problems: List[str] = []
     if not full and touched_ambiguous:
@@ -317,13 +422,13 @@ def update(cfg: Config, scope: Scope, suite: Any, *, run_id: str = "") -> None:
     doc = {
         "version": VERSION,
         "scope": scope.as_dict(),
-        "updatedAt": time.time(),
+        "updatedAt": updated_at,
         "suite": getattr(suite, "key", ""),
         "mapScope": scope_name,
         "mapFull": full,
         "allure": {"tests": merged_tests, "calls": calls,
                    "attachments": _final_attachments(merged_tests)},
-        "coverage": {"endpoints": endpoints, "extras": extras},
+        "coverage": {"endpoints": endpoints, "extras": extras, "runIds": sorted(run_ids)},
         "artifacts": artifacts,
         "problems": [redact.text(problem) for problem in problems],
     }

@@ -56,6 +56,7 @@ def test_graph_and_lists_match_the_server(snapshot, client):
     out, _ = snapshot
     assert load(out / "api" / "graph.json") == relative_screens(client.get("/api/graph").json())
     assert load(out / "api" / "tests.json") == client.get("/api/tests?limit=2000").json()
+    assert load(out / "api" / "test-cases.json") == client.get("/api/test-cases?limit=2000").json()
     runner = load(out / "api" / "runner.json")
     live = client.get("/api/runner/suites").json()
     assert runner["history"] == live["history"] and runner["trendSeries"] == live["trendSeries"]
@@ -323,7 +324,7 @@ def test_cli_export_static(demo_root, tmp_path, capsys):
 def test_interface_reads_view_data_through_one_place():
     """Чтение для просмотра — только через `vehaApi`: прямой `fetch('/api/…')` в обход
     него в снимке ушёл бы от корня домена, мимо подкаталога, и вернул бы 404."""
-    viewing = ("/api/graph", "/api/node/", "/api/tests", "/api/test?", "/api/log",
+    viewing = ("/api/graph", "/api/node/", "/api/tests", "/api/test-cases", "/api/test?", "/api/log",
                "/api/attachment/", "/api/runner/suites", "/api/live/containers",
                "/api/live/mrs")
     for name in ("atlas.js", "dock.js"):
@@ -471,8 +472,8 @@ def _outside_comments(html: str) -> str:
 
 def _stray_static(html: str, versioned: bool) -> list:
     """Вхождения `static/` (без учёта регистра) вне комментариев, которые не являются
-    одним из шести адресов страницы: `"static/<имя>"` или, после подстановки,
-    `"static/<имя>?v=<10 hex>"`. Каждый из шести — ровно один раз."""
+    одним из адресов страницы: `"static/<имя>"` или, после подстановки,
+    `"static/<имя>?v=<10 hex>"`. Каждый — ровно один раз."""
     from veha.viz.assets import STATIC_FILES
 
     bare = _outside_comments(html)
@@ -491,7 +492,7 @@ def _stray_static(html: str, versioned: bool) -> list:
     return stray
 
 
-def test_packaged_page_links_static_only_by_the_six_addresses():
+def test_packaged_page_links_static_only_by_the_eight_addresses():
     """Гарантия «других ссылок на статику нет» — здесь, над упакованной страницей и над
     тем, что из неё делает `assets.page`: подстановка во время работы ищет только точные
     строки `"static/<имя>"` и разметку не разбирает."""
@@ -563,7 +564,7 @@ def test_any_other_static_link_is_refused_or_caught(tmp_path, ref):
 def test_static_word_in_page_text_does_not_break_the_server(demo_root, tmp_path,
                                                             monkeypatch):
     """Слово `static/` в тексте или комментарии страницы — не адрес: сервер отдаёт
-    страницу (200, не 500), шесть адресов — с версией."""
+    страницу (200, не 500), семь адресов — с версией."""
     from veha.viz import app as app_module
 
     d = _static_copy(tmp_path)
@@ -574,7 +575,7 @@ def test_static_word_in_page_text_does_not_break_the_server(demo_root, tmp_path,
     monkeypatch.setattr(app_module, "STATIC", d)
     r = make_client(demo_root).get("/")
     assert r.status_code == 200
-    assert all(_refs(r.text).values()) and len(_refs(r.text)) == 6
+    assert all(_refs(r.text).values()) and len(_refs(r.text)) == 8
 
 
 def test_static_version_changes_only_with_the_file(tmp_path):

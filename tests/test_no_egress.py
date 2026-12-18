@@ -31,6 +31,7 @@ ROUTES = [
     "/", "/api/graph", "/api/artifacts", "/api/tests", "/api/log",
     "/api/live/containers", "/api/live/mrs", "/api/live/container/notifier/logs",
     "/api/runner/suites", "/api/runner/status",
+    "/api/agent", "/api/agent/runs", "/api/agent/coverage", "/api/agent/sources", "/api/agent/live",
 ]
 
 

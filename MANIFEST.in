@@ -19,6 +19,8 @@ recursive-include tests *.py
 # Образцы coverage.json обеих эпох правила среднего (`tests/test_avg_rule.py`).
 recursive-include tests/data *.json
 recursive-include docs *.md
+# Переносимый agent skill: исходник для коллег и его offline CLI-тесты.
+recursive-include skills SKILL.md *.py
 
 # Намеренно НЕ уходит:
 #   .private-names — список закрытых имён, закрыт .gitignore; без него tests/test_private.py
