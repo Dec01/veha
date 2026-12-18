@@ -120,7 +120,8 @@ window.vehaApi = (function () {
       item.feature || ''} ${item.parentSuite || ''} ${item.suiteLabel || ''}`.toLowerCase().includes(low));
     const start = Math.max(0, offset || 0);
     const size = Math.max(1, Math.min(limit || 200, 2000));
-    const items = rows.slice(start, start + size);
+    // Снимок содержит один run: его кейсы открываются из того же raw без run-параметра.
+    const items = rows.slice(start, start + size).map((item) => ({ ...item, runKey: '' }));
     return { summary: d.summary, suites: d.suites || [], total: rows.length,
       offset: start, limit: size, truncated: start + items.length < rows.length, items };
   }

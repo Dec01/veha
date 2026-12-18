@@ -978,3 +978,21 @@ process.stdout.write('ok');
     atlas = (STATIC / "atlas.js").read_text(encoding="utf-8")
     assert "testCases('issues', '', '', 6, 0)" in atlas
     assert "window.vehaDock.openCase" in atlas
+
+
+def test_static_cases_open_the_single_exported_run(tmp_path):
+    api = (STATIC / "api.js").read_text(encoding="utf-8")
+    helper = "function filterCases(d, status, q, suite, limit, offset)" + _between(
+        api, "function filterCases(d, status, q, suite, limit, offset)",
+        "/* Кнопка действия, которому нужен сервер")
+    script = f"""
+const assert = require('node:assert/strict');
+{helper}
+const result = filterCases({{items: [
+  {{name: 'one', status: 'failed', runKey: 'published-run'}},
+  {{name: 'two', status: 'passed', runKey: '__current__'}},
+]}}, '', '', '', 200, 0);
+assert.deepEqual(result.items.map((item) => item.runKey), ['', '']);
+process.stdout.write('ok');
+"""
+    assert _run(tmp_path, "static-cases.js", script) == "ok"
