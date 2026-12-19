@@ -86,4 +86,4 @@ def test_pct_helper_renders_dash_for_null(tmp_path):
         encoding="utf-8")
     out = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=30,
                          check=True).stdout
-    assert json.loads(out) == ["—", "—", "—", "66.05%", "0%"]
+    assert json.loads(out) == ["—", "—", "—", "66.05 %", "0 %"]

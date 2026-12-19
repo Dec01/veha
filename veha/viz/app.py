@@ -249,9 +249,15 @@ class Server:
             current = self.allure_dir
             if current is not None and current.is_dir():
                 loaded = self.run_allure(raw=current)
+                latest_start = max((test.get("start") or 0 for test in loaded["tests"]), default=0)
+                matching = next((entry for entry in reversed(runs)
+                                 if float(entry.get("startedAt") or 0) - 60 <= latest_start
+                                 <= float(entry.get("finishedAt") or entry.get("startedAt") or 0) + 60),
+                                None)
+                label = ("Текущие результаты · " + matching["label"] if matching
+                         else "Текущие результаты · ручной или незавершённый raw")
                 payloads.append(({"snapshot": "__current__", "suite": "current",
-                                  "suiteLabel": "Текущие результаты / ручной перезапуск"},
-                                 loaded["tests"]))
+                                  "suiteLabel": label}, loaded["tests"]))
         return case_registry.catalog(payloads, q=q, status=status, suite=suite,
                                      offset=offset, limit=limit)
 
@@ -804,6 +810,22 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
         # прерывания (`-x`, `--maxfail`, ошибка сбора), а не пересчёт строк: под
         # xdist строки другие, и пересчёт молча давал нули.
         finished = state.status == "done" and state.complete
+        if finished:
+            # Итоговая строка pytest и Allure могут разойтись (например, skip/xfail).
+            # Счётчики истории сверяем с фактическим raw, а wallMs оставляем полным
+            # циклом runner: запуск, cleanup и публикация отчёта.
+            snapshot = (entry.get("report") or {}).get("snapshot")
+            store = srv._store()
+            if snapshot and store is not None:
+                _, raw = allure_store.raw_snapshot(
+                    store, system=scope.system, env=scope.env, history=[entry], snapshot=snapshot)
+                if raw is not None:
+                    markers = list(srv.cfg.section("tests").get("ui_markers") or [])
+                    summary = core_graph.run_summary(
+                        core_sources.load_allure(raw, markers)["tests"], 1)
+                    if summary:
+                        for key in ("total", "passed", "failed", "broken", "skipped"):
+                            entry[key] = summary[key]
         # «Записан этим прогоном» — файл появился или изменился с момента запуска, по
         # отпечатку (`RunState.wrote`), а не по часам: mtime быстрого отчёта на Windows
         # бывает меньше `started`.
@@ -861,7 +883,8 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
                            "не записан, файл не тронут (причина — в выводе сервера)",
                 limit_note)
         if finished and suite is not None and allure_store.raw_published(state.report):
-            map_state.update(srv.cfg, scope, suite, run_id=state.id)
+            map_state.update(srv.cfg, scope, suite, run_id=state.id,
+                             coverage_fresh=fresh)
         return _history_outcome("written", note=limit_note)
 
     @app.get("/api/plugins")
@@ -932,12 +955,26 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
             status = srv.runner_status()
         except RuntimeError as exc:
             raise HTTPException(409, str(exc))
+        available = {(item["suite"], item["snapshot"]) for item in srv.saved_runs()}
+
+        def with_report_availability(entry: dict) -> dict:
+            if not isinstance(entry, dict):
+                return entry
+            report = entry.get("report") or {}
+            snapshot = report.get("snapshot")
+            if report.get("status") == "published" \
+                    and (entry.get("suite"), snapshot) not in available:
+                return {**entry, "report": {**report, "status": "missing",
+                                            "error": "снимок отчёта удалён или не опубликован"}}
+            return entry
+
         return {
             "suites": [{"key": s.key, "label": s.label, "args": s.args, "note": s.note,
                         "full": s.full, "scope": s.display_scope, "browser": s.browser,
                         "mapScope": s.map_scope, "mapFull": s.map_full}
                        for s in veha_runner.suites(srv.cfg)],
-            "history": [_for_window(h, current_rule, neutral_rule, bool(series))
+            "history": [_for_window(with_report_availability(h), current_rule, neutral_rule,
+                                    bool(series))
                         for h in history],
             "historyState": hist.get("state"),
             # Последняя запись прогона в историю: `written`, `skipped` (файл не понят —

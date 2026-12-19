@@ -38,7 +38,7 @@ def test_catalog_keeps_latest_state_per_test_not_per_run():
 
     assert result["summary"] == {
         "total": 2, "issues": 0, "passed": 2, "failed": 0, "broken": 0,
-        "skipped": 0, "runCount": 2,
+        "skipped": 0, "runCount": 2, "latestObservation": 2000000,
     }
     by_name = {case["name"]: case for case in result["items"]}
     assert by_name["flaky"]["status"] == "passed"

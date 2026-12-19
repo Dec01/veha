@@ -475,10 +475,16 @@ def saved_runs(root: Path, *, system: str, env: str,
             ids, _ = _recover_ids(scope, system, env, suite)
             if snapshot not in ids:
                 continue
-            # Сначала родитель: junction raw иначе уведёт snapshot и все API-чтения наружу.
+            # Сначала родители: junction raw/report иначе уведут чтение наружу.
             _managed_dir(scope, "raw", create=False)
             raw_dir = scope / "raw" / snapshot
             _plain_dir(raw_dir, "сохранённые результаты Allure")
+            _managed_dir(scope, "runs", create=False)
+            report_dir = scope / "runs" / snapshot
+            _plain_dir(report_dir, "сгенерированный отчёт Allure")
+            index = report_dir / "index.html"
+            if _is_link(index) or not index.is_file():
+                continue
         except (OSError, AllureStoreError, ValueError):
             continue
         seen.add(snapshot)

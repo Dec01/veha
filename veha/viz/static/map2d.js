@@ -18,7 +18,7 @@
 'use strict';
 
 window.Map2D = (function () {
-  const SQ = 11, PITCH = 18, PER_ROW = 11;
+  const SQ = 14, PITCH = 18, PER_ROW = 11;
   const BLOCK_W = PER_ROW * PITCH, BLOCK_GAP = 30;
   // колонки: экраны · API · шина · хранилища; зазор перед шиной шире — там идут связи
   const COL_SCR = 150, COL_BUS = 150, COL_ST = 190, GAP = 26, GAP_BUS = 42;
@@ -353,7 +353,9 @@ window.Map2D = (function () {
             testsLayer || linksLayer ? '' : runTip,
           ])}<rect class="m-${st}" x="${x}" y="${y2}" width="${SQ}" height="${SQ}" rx="2"/>
             <rect class="m-ring" x="${x - 2}" y="${y2 - 2}" width="${SQ + 4}" height="${SQ + 4}" rx="3"/>
-            <circle class="m-touchdot" cx="${x + SQ / 2}" cy="${y2 + SQ + 3.5}" r="1.6"/></g>`);
+            <circle class="m-touchdot" cx="${x + SQ / 2}" cy="${y2 + SQ + 3.5}" r="1.6"/>
+            <text class="m-http" x="${x + SQ / 2}" y="${y2 + SQ - 3}" text-anchor="middle">${esc(
+              ({ GET: 'G', POST: 'P', PUT: 'U', PATCH: 'T', DELETE: 'D' })[m.method] || '·')}</text></g>`);
           pos[n.id] = { l: x - 3, r: x + SQ + 3, y: y2 + SQ / 2 };
           if (n.id === sel) selXY = { x, y: y2, x0 };
         });

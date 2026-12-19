@@ -1037,7 +1037,14 @@ def build(s: Sources) -> dict:
     amap = s.app_map
     cov, cov_extras = s.coverage, s.coverage_extras
     allure = s.allure
-    calls: Dict[str, List[dict]] = allure["calls"]
+    # Одна операция может прийти с разными именами параметров и фактическими id.
+    # Склеиваем вызовы по шаблонам coverage до построения узлов и подсчёта метрик.
+    templates = {e.get("path", "") for e in cov.values()}
+    calls: Dict[str, List[dict]] = {}
+    for eid, records in allure["calls"].items():
+        method, path = eid[4:].split(" ", 1)
+        key = src.api_id(method, src.canonical_path(path, templates))
+        calls.setdefault(key, []).extend(records)
     latest, runs_found = latest_run(allure["tests"])
     run = run_summary(latest, runs_found)
     # статус и раскраска — по последнему прогону: иначе узел красится по результату

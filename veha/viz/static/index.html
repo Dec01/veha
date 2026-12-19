@@ -26,16 +26,16 @@
   <div class="search">
     <input type="search" id="q" placeholder="Эндпоинт, таблица, экран…" autocomplete="off" aria-label="Поиск по карте">
     <kbd class="key">/</kbd>
-    <div class="ac" id="ac"></div>
+    <div class="ac" id="ac" role="listbox" aria-label="Результаты поиска по карте"></div>
   </div>
   <button class="btn" id="refresh" title="Пересобрать граф из артефактов">Обновить данные</button>
 </header>
 
 <!-- Подразделы общие для страниц и сцены Атласа. -->
 <div class="subbar">
+  <button class="btn sm back-nav" id="dock-back" disabled>← назад</button>
   <nav class="subnav" id="dock-tabs" aria-label="Подразделы"></nav>
   <span class="spacer"></span>
-  <button class="btn sm" id="dock-back" hidden>← назад</button>
   <span class="muted" id="dock-note"></span>
 </div>
 
@@ -89,9 +89,9 @@
   </div>
 </section>
 
-<div class="palette" id="palette">
+<div class="palette" id="palette" role="dialog" aria-modal="true" aria-label="Палитра команд">
   <input type="search" id="pal-q" placeholder="Куда перейти: эндпоинт, таблица, экран, раздел…" autocomplete="off">
-  <div class="pal-list" id="pal-list"></div>
+  <div class="pal-list" id="pal-list" role="listbox" aria-label="Команды и результаты"></div>
 </div>
 
 <div id="tip"></div>

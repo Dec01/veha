@@ -75,6 +75,24 @@ def test_partial_upserts_and_full_replaces_only_own_scope(tmp_path):
     assert names == {"api_latest", "ui_state"}
 
 
+def test_stale_coverage_is_not_attributed_to_a_new_run(tmp_path):
+    _update(tmp_path, "api_old", ui=False, endpoint="/api/old", full=True)
+    _result(tmp_path, "api_new", ui=False, endpoint="/api/new")
+    map_state.update(
+        Config(root=tmp_path, raw={"tests": {"ui_markers": ["src.ui"]}}), Scope(),
+        Suite(key="api_new", label="api_new", map_scope="api", map_full=False),
+        run_id="run-new", coverage_fresh=False,
+    )
+
+    loaded, names = _tests(tmp_path)
+    assert names == {"api_old", "api_new"}
+    assert set(loaded.coverage) == {"api:GET /api/old"}
+    state = json.loads(map_state.state_path(
+        Config(root=tmp_path, raw={}), Scope()).read_text(encoding="utf-8"))
+    assert state["coverage"]["runIds"] == []
+    assert state["coverage"]["extras"]["summary"]["avg"] == 100
+
+
 def test_full_ui_does_not_remove_api(tmp_path):
     _update(tmp_path, "api_state", ui=False, endpoint="/api/state", full=True)
     _update(tmp_path, "ui_old", ui=True, endpoint="", full=True)

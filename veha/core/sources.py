@@ -35,7 +35,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import yaml
 from partest_atlas import __version__ as ATLAS_VERSION
@@ -251,6 +251,33 @@ class ArtifactSet:
         }
 
 
+def _apply_collector_diagnostics(cfg: Config, statuses: Dict[str, ArtifactStatus]) -> None:
+    """Добавить безопасные причины последнего collector-запуска к состоянию источников.
+
+    Файл внутренний, формат артефактов Atlas не меняется. Прежний годный артефакт
+    остаётся читаемым; отсутствующий получает состояние broken вместо ложного «нет
+    данных и ошибок нет».
+    """
+    path = cfg.root / ".veha" / "collector-diagnostics.json"
+    if is_link(path) or not path.is_file():
+        return
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(document, dict) or document.get("version") != 1:
+        return
+    for kind, record in (document.get("collectors") or {}).items():
+        status = statuses.get(kind)
+        if status is None or not isinstance(record, dict) or record.get("state") != "error":
+            continue
+        message = record.get("message")
+        if isinstance(message, str) and message.strip():
+            status.problems.append(redact.text(message.strip()))
+        if not status.usable:
+            status.state = "broken"
+
+
 def load_artifacts(cfg: Config, requested: Optional[Scope] = None) -> ArtifactSet:
     base = cfg.artifacts_dir
     choice = choose_scope(base, requested)
@@ -276,6 +303,7 @@ def load_artifacts(cfg: Config, requested: Optional[Scope] = None) -> ArtifactSe
         for name in sorted(set(KINDS.values())):
             if (base / name).is_file():
                 ignored.append(_flat_note(base / name, base))
+    _apply_collector_diagnostics(cfg, statuses)
     return ArtifactSet(scope=choice.scope, scope_how=choice.how, scope_chosen=choice.chosen,
                        scope_notable=choice.notable,
                        scopes=discover_scopes(base), statuses=statuses, docs=docs,
@@ -465,7 +493,8 @@ def app_map(cfg: Config) -> Dict[str, Any]:
 # coverage.json — покрытие по методике partest (контракт `coverage-payload`)
 # ---------------------------------------------------------------------------
 def api_id(method: str, path: str) -> str:
-    return f"api:{method.upper()} {path}"
+    """Ключ операции: имена path-параметров не влияют на идентичность."""
+    return f"api:{method.upper()} {norm_path(path)}"
 
 
 def partial_reasons(meta: Dict[str, Any], *, suite_full: Optional[bool] = None) -> List[str]:
@@ -622,6 +651,66 @@ def optin_phrases(optin: Optional[Dict[str, Dict[str, Any]]], *,
     return out
 
 
+def _merge_timing(old: Any, new: Any) -> Dict[str, Any]:
+    """Объединить только статистику, не требующую исходных наблюдений.
+
+    p50/p95 из двух агрегатов не вычисляются, поэтому при слиянии они опускаются,
+    а не подменяются средним или максимумом. n, среднее и min/max остаются точными.
+    """
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return dict(new) if isinstance(new, dict) else dict(old)
+    out: Dict[str, Any] = {}
+    old_n, new_n = old.get("n", 0), new.get("n", 0)
+    if isinstance(old_n, (int, float)) and isinstance(new_n, (int, float)):
+        out["n"] = old_n + new_n
+        if old_n + new_n > 0 and isinstance(old.get("msAvg"), (int, float)) \
+                and isinstance(new.get("msAvg"), (int, float)):
+            out["msAvg"] = round((old["msAvg"] * old_n + new["msAvg"] * new_n)
+                                 / (old_n + new_n), 3)
+    for key, operation in (("msMin", min), ("msMax", max)):
+        values = [value for value in (old.get(key), new.get(key))
+                  if isinstance(value, (int, float))]
+        if values:
+            out[key] = operation(values)
+    by_type = {}
+    for kind in set(old.get("byType") or {}) | set(new.get("byType") or {}):
+        by_type[kind] = _merge_timing((old.get("byType") or {}).get(kind),
+                                      (new.get("byType") or {}).get(kind))
+    if by_type:
+        out["byType"] = by_type
+    return out
+
+
+def _merge_coverage_rows(old: Dict[str, Any], new: Dict[str, Any]) -> Dict[str, Any]:
+    """Объединить алиасы одной операции без двойного учёта проверок и потери вызовов."""
+    executed = sorted(set(old.get("executed") or []) | set(new.get("executed") or []))
+    expected = set(old.get("executed") or []) | set(new.get("executed") or []) \
+        | set(old.get("missing") or []) | set(new.get("missing") or [])
+    out = dict(new)
+    out["executed"] = executed
+    out["missing"] = sorted(expected - set(executed))
+    if new.get("status") == "exception":
+        out["status"] = "exception"
+        out["coverage"] = new.get("coverage")
+    elif expected:
+        out["coverage"] = round(100 * len(executed) / len(expected), 2)
+        out["status"] = "full" if not out["missing"] else ("partial" if executed else "empty")
+    else:
+        out["coverage"] = None
+        out["status"] = "unseen"
+    if isinstance(old.get("calls"), (int, float)) and isinstance(new.get("calls"), (int, float)):
+        out["calls"] = old["calls"] + new["calls"]
+    if old.get("timing") is not None or new.get("timing") is not None:
+        out["timing"] = _merge_timing(old.get("timing"), new.get("timing"))
+    runs = list(dict.fromkeys([*(old.get("coverageRuns") or []), *(new.get("coverageRuns") or [])]))
+    if runs:
+        out["coverageRuns"] = runs
+    last_run = new.get("lastRun") or old.get("lastRun")
+    if last_run:
+        out["lastRun"] = last_run
+    return out
+
+
 def load_coverage(path: Optional[Path]) -> Tuple[Dict[str, dict], dict, str]:
     """Эндпоинты по id + остальные срезы отчёта как есть (включая `meta`) + что не так.
 
@@ -643,7 +732,9 @@ def load_coverage(path: Optional[Path]) -> Tuple[Dict[str, dict], dict, str]:
     endpoints = data.get("endpoints")
     for e in endpoints if isinstance(endpoints, list) else []:
         if isinstance(e, dict):
-            out[api_id(e.get("method", ""), e.get("path", ""))] = e
+            row = {**e, "path": norm_path(e.get("path", ""))}
+            key = api_id(row.get("method", ""), row.get("path", ""))
+            out[key] = _merge_coverage_rows(out[key], row) if key in out else row
     extras = {k: v for k, v in data.items() if k != "endpoints"}
     # Без списка `endpoints` покрытия по эндпоинтам нет (`hasCoverage` ложно) — и это
     # называется, как у читателя самого partest (`partest.reports`: 'endpoints' is not a
@@ -670,7 +761,40 @@ _STEP_RE = re.compile(
 def norm_path(path: str) -> str:
     """`/api/v1/orders/42` → `/api/v1/orders/{id}` для склейки с coverage."""
     path = path.split("?")[0].rstrip("/")
+    path = PLACEHOLDER_RE.sub("{id}", path)
     return _ID_RE.sub("/{id}", path)
+
+
+def canonical_path(path: str, templates: Iterable[str] = ()) -> str:
+    """Сопоставить фактический путь с известным шаблоном, сохраняя static-сегменты.
+
+    Числа и UUID нормализует уже :func:`norm_path`. Значения вроде ``not-a-number``
+    тоже могут быть path-параметрами, но заменять произвольные сегменты нельзя:
+    ``/save``, ``/user`` и другие статические пути должны остаться собой. Поэтому
+    подстановка выполняется только под конкретный шаблон с совпадающими статическими
+    сегментами; при равенстве выбирается наиболее специфичный.
+    """
+    normalized = norm_path(path)
+    candidates = {norm_path(template) for template in templates}
+    if normalized in candidates:
+        return normalized
+    source_parts = normalized.split("/")
+    best, score = normalized, -1
+    for template in candidates:
+        parts = template.split("/")
+        if len(parts) != len(source_parts):
+            continue
+        static = 0
+        for actual, expected in zip(source_parts, parts):
+            if expected == "{id}":
+                continue
+            if actual != expected:
+                break
+            static += 1
+        else:
+            if static > score:
+                best, score = template, static
+    return best
 
 
 def _walk_steps(steps: List[dict], acc: List[dict], depth: int = 0) -> None:

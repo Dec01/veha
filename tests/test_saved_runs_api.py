@@ -472,3 +472,27 @@ def test_disappearing_saved_raw_never_falls_back_to_current_test(tmp_path, monke
         response = client.get(url, params=params)
         assert response.status_code == 404, response.text
         assert "current" not in response.text
+
+
+def test_missing_report_is_not_saved_or_linked_as_published(tmp_path):
+    root = tmp_path / "project"
+    _configured_project(root)
+    (root / "atlas.yaml").write_text(
+        "artifacts_dir: atlas\nreports:\n  allure: allure-results\n"
+        "runner:\n  allure:\n    store: .veha/allure\n"
+        "  suites:\n    api: {args: [src/api/tests]}\n    ui: {args: [src/ui/tests]}\n",
+        encoding="utf-8")
+    api = _publish(root, "api", "api-old")
+    ui = _publish(root, "ui", "ui-new")
+    _history(root, [_entry("api", api), _entry("ui", ui)])
+    (root / ".veha" / "allure" / "shop" / "test" / "api" / "runs" / api / "index.html").unlink()
+    client = make_client(root, scope=Scope("shop", "test"))
+
+    assert [item["key"] for item in client.get("/api/graph").json()["savedRuns"]] == [ui]
+    history = client.get("/api/runner/suites").json()["history"]
+    api_entry = next(item for item in history if item["suite"] == "api")
+    ui_entry = next(item for item in history if item["suite"] == "ui")
+    assert api_entry["report"]["status"] == "missing"
+    assert ui_entry["report"]["status"] == "published"
+    assert client.get(f"/allure/api/{api}/index.html").status_code == 404
+    assert client.get(f"/allure/ui/{ui}/index.html").status_code == 200

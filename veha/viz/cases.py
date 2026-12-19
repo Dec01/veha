@@ -77,6 +77,7 @@ def catalog(payloads: Iterable[Tuple[dict, List[dict]]], *, q: str = "", status:
         "broken": sum(case["status"] == "broken" for case in cases),
         "skipped": sum(case["status"] == "skipped" for case in cases),
         "runCount": run_count,
+        "latestObservation": max((case["observedAt"] for case in cases), default=0),
     }
     suites = sorted({(case["suite"], case["suiteLabel"]) for case in cases}, key=lambda x: x[1])
     low = (q or "").strip().lower()

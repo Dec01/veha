@@ -54,7 +54,7 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : ''; };
 /* Ссылка наружу — только http(s): `javascript:` в href из чужого снимка выполнился
  * бы в контексте вебморды. */
 const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '#');
-const pct = (v) => (v == null || num(v) === '' ? '—' : `${num(v)}%`);
+const pct = (v) => (v == null || num(v) === '' ? '—' : `${Number(num(v).toFixed(2))} %`);
 const covColor = (st) => (Object.hasOwn(COV_VAR, st) ? COV_VAR[st] : 'var(--unseen)');
 const COV_VAR = { full: 'var(--ok)', partial: 'var(--part)',
   empty: 'var(--line-2)' };
@@ -150,12 +150,14 @@ const SOURCE_PURPOSE = {
   'load.profile': 'Нагрузка и деградация',
   'runner.history': 'История исходов и покрытия прогонов',
 };
+let sourceOpen = '';
 function viewSources() {
   const rows = window.vehaDashboard.sources(g);
   const diagnostics = AT().diagnostics ? AT().diagnostics() : '';
   const scope = (g.artifacts || {}).scope || {};
   const ok = rows.filter((item) => item.state === 'ok').length;
-  const bad = rows.filter((item) => !['ok', 'missing'].includes(item.state)).length;
+  const bad = rows.filter((item) => !['ok', 'missing'].includes(item.state)
+    || item.problems.length).length;
   return `<div class="page-heading"><div><h1>Источники данных</h1>
     <p>${esc(scope.system || 'система не выбрана')} / ${esc(scope.env || 'контур не выбран')}
       · ${ok} готовы · ${bad} с ошибками. Здесь видно происхождение каждого показателя.</p></div></div>
@@ -171,8 +173,11 @@ function viewSources() {
       <td class="muted">${esc(item.collectedAt || '—')}</td>
       <td>${esc(item.problems.join('; ') || (item.optional && item.state === 'missing'
         ? 'источник не подключён; остальные показатели доступны' : '—'))}</td>
-      <td><button class="act sm" data-source-open="${esc(item.kind)}">Открыть</button></td>
-    </tr>`).join('')}</tbody></table></div>`;
+      <td><button class="act sm" data-source-open="${esc(item.kind)}">${item.problems.length ? 'Причина' : 'Открыть'}</button></td>
+    </tr>${sourceOpen === item.kind ? `<tr class="endpoint-detail"><td colspan="6"><section>
+      <h3>${esc(item.label)}</h3><p>${esc(item.problems.join('; '))}</p>
+      <p class="muted">Артефакт: ${esc(item.file || 'не найден')} · состояние: ${esc(item.stateLabel)}</p>
+      <button class="act sm" data-source-open="${esc(item.kind)}">Скрыть</button></section></td></tr>` : ''}`).join('')}</tbody></table></div>`;
 }
 
 let coverageBasis = 'cumulative';
@@ -198,7 +203,8 @@ function viewOverview() {
     <strong>${cumulative ? 'Актуальное покрытие · накопленные наблюдения'
       : `${partial ? 'Частичный прогон' : 'Выбранный прогон'} · ${esc(r.suiteLabel || r.suite || 'текущий')}`}</strong>
     <span>${cumulative
-      ? `Выполненные проверки объединены без дублей: ${num(s.runCount)} прогонов. Обновлено ${esc(
+      ? `Выполненные проверки объединены без дублей: ${s.runCount == null
+        ? 'история не размечена' : `${num(s.runCount)} прогонов`}. Обновлено ${esc(
         s.updatedAt ? new Date(s.updatedAt * 1000).toLocaleString('ru-RU') : 'время не записано')}.`
       : partial
         ? 'Это не общий KPI системы: покрытие относится только к области этого прогона.'
@@ -491,7 +497,7 @@ function runBar() {
     </div>` : '');
   return picker + `<div class="runbar">
       <span class="stat">начало <b>${esc(when)}</b></span>
-      <span class="stat">длительность <b>${ms(r.wallMs)}</b></span>
+      <span class="stat" title="От первого до последнего теста в Allure, без cleanup и публикации">время тестов <b>${ms(r.wallMs)}</b></span>
       <span class="stat ok">passed <b>${num(r.passed)}</b></span>
       <span class="stat bad">failed <b>${num(r.failed)}</b></span>
       ${r.broken ? `<span class="stat bad">broken <b>${num(r.broken)}</b></span>` : ''}
@@ -716,6 +722,12 @@ function viewContract() {
     ${rows.length ? '' : '<div class="muted pad">под фильтр ничего не подошло</div>'}</div>`;
 }
 
+function contractParam(param) {
+  if (typeof param === 'string') return param;
+  const p = param && typeof param === 'object' ? param : {};
+  return `${p.name || 'параметр без имени'}${p.in ? ` · ${p.in}` : ''}${p.required ? ' · обязательный' : ''}`;
+}
+
 function contractDetail(n) {
   const contract = n.meta.contract || {};
   return `<tr class="endpoint-detail"><td colspan="6"><div class="endpoint-detail-grid">
@@ -725,7 +737,7 @@ function contractDetail(n) {
         ${contract.deprecated ? '<span class="chip bad">deprecated</span>' : ''}</div>
       <button class="act sm" data-atlas-node="${esc(n.id)}">Открыть в Атласе</button></section>
     <section><h4>Параметры и тело</h4>
-      <div class="chips">${(contract.params || []).map((p) => `<span class="chip">${esc(p)}</span>`).join('') ||
+      <div class="chips">${(contract.params || []).map((p) => `<span class="chip">${esc(contractParam(p))}</span>`).join('') ||
         '<span class="muted">параметры не описаны</span>'}</div>
       ${contract.body ? `<pre class="attach">${esc(JSON.stringify(contract.body, null, 2))}</pre>`
         : '<p class="muted">Тело запроса не описано</p>'}</section>
@@ -989,7 +1001,7 @@ async function loadMoreLog() {
  * (request/response, лог, скриншот) — без запуска allure serve. */
 const RS = { status: '', q: '', tests: [], total: 0, loaded: false,
              open: null, detail: null, att: null, attName: '', groupBy: 'feature',
-             slowMs: 0, hasAttachments: false, sort: 'status', collapsed: new Set(),
+             slowMs: 0, hasAttachments: false, sort: 'status', expanded: new Set(),
              mode: 'tests', run: '', error: '',
              runRequest: 0, testsRequest: 0, detailRequest: 0, attachmentRequest: 0 };
 const CS = { status: '', q: '', suite: '', items: [], suites: [], summary: {}, total: 0,
@@ -1092,13 +1104,14 @@ function reportBody() {
     </div>
     <div class="report">
       <div class="rep-list">${keys.map((k) => {
-        const collapsed = RS.collapsed.has(k);
+        const collapsed = RS.expanded ? !RS.expanded.has(k) : RS.collapsed.has(k);
         const badCount = groups[k].filter(bad).length;
         return `<button class="rep-grp" data-rgroup="${esc(k)}" aria-expanded="${!collapsed}">
           <span>${collapsed ? '▸' : '▾'} ${esc(k)}</span>
           <span class="chip">${badCount ? `${badCount} проблем · ` : ''}${groups[k].length}</span></button>
         ${collapsed ? '' : groups[k].map((t) => `
           <div class="rep-row ${RS.open === t.file ? 'on' : ''} ${bad(t) ? 'bad' : ''}"
+               role="button" tabindex="0" aria-label="Открыть тест ${esc(t.name)}"
                data-test="${esc(t.file)}">
             <span class="st st-${esc(t.status)}"></span>
             <span class="nm">${esc(t.name)}</span>
@@ -1172,6 +1185,7 @@ function viewCases() {
   const rows = CS.items.map((item) => {
     const bad = item.status === 'failed' || item.status === 'broken';
     return `<div class="rep-row case-row ${CS.open === item.file && CS.run === item.runKey ? 'on' : ''} ${bad ? 'bad' : ''}"
+      role="button" tabindex="0" aria-label="Открыть тест-кейс ${esc(item.name)}"
       data-case-open="${esc(item.file)}" data-case-run="${esc(item.runKey)}">
       <span class="st st-${esc(item.status)}"></span>
       <span class="nm"><strong>${esc(item.name)}</strong>
@@ -1192,7 +1206,8 @@ function viewCases() {
       <select data-case-suite aria-label="Набор тестов"><option value="">все наборы</option>
         ${CS.suites.map((item) => `<option value="${esc(item.key)}" ${CS.suite === item.key ? 'selected' : ''}>${
           esc(item.label || item.key)}</option>`).join('')}</select>
-      <span class="muted">${num(CS.total)} из ${num(summary.total)} · источников ${num(summary.runCount)}</span>
+      <span class="muted">${num(CS.total)} из ${num(summary.total)} · источников ${num(summary.runCount)}
+        · последнее наблюдение ${esc(window.vehaDashboard.dateText(summary.latestObservation))}</span>
     </div>
     <div class="home-context-note">Это не оценка удалённой истории: реестр ограничен доступными
       saved runs и текущим raw. Статус относится к последнему наблюдению именно этого кейса.</div>
@@ -1272,7 +1287,8 @@ async function selectRun(run) {
     // интерфейс наполовину переключённым на несуществующий прогон.
     RS.run = run; RS.loaded = false; RS.tests = []; RS.total = 0;
     RS.open = null; RS.detail = null;
-    RS.collapsed.clear();
+    if (RS.collapsed) RS.collapsed.clear();
+    if (RS.expanded) RS.expanded.clear();
     RS.att = null; RS.attName = '';
     RS.testsRequest += 1; RS.detailRequest += 1; RS.attachmentRequest += 1;
     g = { ...g, ...selected };
@@ -1527,18 +1543,20 @@ async function loadContainerLog(cid) {
  * визуал может отставать на секунду — тесты от этого не страдают. */
 const RN = { suites: [], history: [], trend: [], trendSeries: [], run: null,
              historyState: null, historyWrite: null, chain: null,
-             queue: [], expanded: new Set(),
+             queue: [], expanded: new Set(), groupOpen: new Set(['Основные наборы']),
              busy: false, loaded: false, poll: 0, note: '' };
 
 const REPORT_LABELS = { not_run: 'не запущен', running: 'собирается', no_results: 'нет результатов',
-                        published: 'опубликован', failed: 'ошибка', rotation_failed: 'ошибка ротации' };
+                        published: 'опубликован', failed: 'ошибка', rotation_failed: 'ошибка ротации',
+                        missing: 'снимок удалён' };
 function allureUrl(report, suite) {
   if (!report || report.status !== 'published' || !report.snapshot || !suite) return '';
   return `/allure/${encodeURIComponent(suite)}/${encodeURIComponent(report.snapshot)}/index.html`;
 }
 function reportChip(report, suite) {
   if (!report || !report.status) return '';
-  const bad = report.status === 'failed' || report.status === 'rotation_failed';
+  const bad = report.status === 'failed' || report.status === 'rotation_failed'
+    || report.status === 'missing';
   const ok = report.status === 'published';
   const url = allureUrl(report, suite);
   const label = `Allure: ${REPORT_LABELS[report.status] || report.status}`;
@@ -1577,6 +1595,9 @@ function chainBuilder() {
 
 async function startChain() {
   if (!RN.queue.length || RN.busy) return;
+  const full = RN.suites.filter((item) => RN.queue.includes(item.key) && item.mapFull);
+  if (full.length && !window.confirm(`В цепочке есть полные прогоны: ${
+    full.map((item) => item.label).join(', ')}. Продолжить?`)) return;
   try {
     const response = await fetch('/api/runner/chain', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1587,6 +1608,17 @@ async function startChain() {
     RN.queue = []; RN.busy = true; RN.chain = data.chain || null; RN.note = '';
     render(); pollRunner();
   } catch (error) { RN.note = String(error); render(); }
+}
+
+function suiteGroup(sv) {
+  const key = sv.key || '';
+  const scope = sv.scope || sv.mapScope || 'api';
+  if (scope === 'ui') return 'UI · браузерные наборы';
+  if (key === 'api' || key === 'smoke') return 'Основные наборы';
+  if (key.startsWith('api_shard_')) return 'API · controlled shards';
+  if (key.startsWith('api_recovery')) return 'API · recovery';
+  if (key === 'acceptance' || key === 'computation_optin') return 'Opt-in';
+  return 'API · сервисы и слои';
 }
 
 function viewRunner() {
@@ -1630,13 +1662,13 @@ function viewRunner() {
     return (!suiteScope || scope === suiteScope)
       && (!suiteQ || `${sv.key} ${sv.label} ${sv.note || ''}`.toLowerCase().includes(suiteQ));
   });
-  const cards = suiteRows.map((sv) => {
+  const card = (sv) => {
     const scope = sv.scope || sv.mapScope || 'api';
     const expanded = RN.expanded.has(sv.key);
     return `<div class="suite ${expanded ? 'expanded' : ''}">
       <div class="suite-main"><div class="sn">${esc(sv.label)}</div>
         <div><span class="chip">${scope === 'ui' ? 'UI' : 'API'}</span>${sv.mapFull
-          ? ' <span class="chip" title="Полный прогон заменяет накопленную карту своей области">полный для карты</span>'
+          ? ' <span class="chip warn" title="Полный прогон заменяет накопленную карту своей области">полный для карты</span>'
           : ''}</div>
         <div class="muted">${esc(sv.note || sv.args.join(' '))}</div></div>
       <div class="suite-actions">
@@ -1651,6 +1683,15 @@ function viewRunner() {
         <div><b>Область карты:</b> ${esc(scope)}${sv.mapFull ? ' · полная замена области' : ' · частичное обновление'}</div>
         <div><b>Назначение:</b> ${esc(sv.note || 'не задано')}</div></div>` : ''}
     </div>`;
+  };
+  const groups = {};
+  suiteRows.forEach((sv) => (groups[suiteGroup(sv)] ||= []).push(card(sv)));
+  const searching = Boolean(suiteQ || suiteScope);
+  const cards = Object.entries(groups).map(([name, items]) => {
+    const open = searching || RN.groupOpen.has(name);
+    return `<details class="suite-group" data-suite-group="${esc(name)}" ${open ? 'open' : ''}>
+      <summary>${esc(name)} <span class="chip">${items.length}</span></summary>
+      <div class="suites">${items.join('')}</div></details>`;
   }).join('');
 
   const hist = RN.history.slice().reverse().map((h) => {
@@ -1709,7 +1750,7 @@ function viewRunner() {
       ${trendLine()}
       ${RN.history.length ? `<div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>Когда</th><th>Набор и МР</th><th>Итог</th><th>Упало</th>
-          <th>Время</th><th>Allure</th><th>Покрытие</th><th>Стенд</th></tr></thead>
+          <th title="Запуск, cleanup и публикация отчёта">Полный цикл</th><th>Allure</th><th>Покрытие</th><th>Стенд</th></tr></thead>
         <tbody>${hist}</tbody></table></div>`
         : '<div class="muted">прогонов ещё не было</div>'}
     </section>`;
@@ -1841,6 +1882,11 @@ function pollRunner() {
 }
 
 async function startRun(suite, mr) {
+  const config = RN.suites.find((item) => item.key === suite);
+  if (config && config.mapFull && !mr) {
+    const warning = config.note ? `\n\n${config.note}` : '';
+    if (!window.confirm(`Запустить полный прогон «${config.label}»?${warning}`)) return;
+  }
   try {
     const r = await fetch('/api/runner/start', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1974,7 +2020,11 @@ function serviceDetail(s) {
 }
 
 function viewServices() {
-  const svc = (g.coverage || {}).services || [];
+  // Тот же источник, что у эндпоинтов и Обзора: не selected coverage.services,
+  // а фактические узлы текущего графа. Иначе Regions расходился с самим собой.
+  const svc = window.vehaDashboard.serviceCoverage(g)
+    .map((item) => ({ ...item, key: item.service, label: item.service }))
+    .sort((a, b) => a.service.localeCompare(b.service, 'ru'));
   if (!svc.length) return '<div class="muted pad">нет coverage.json</div>';
   const runBySvc = {};
   endpoints().forEach((n) => {
@@ -2009,7 +2059,7 @@ function viewServices() {
 function renderDockNav() {
   const back = document.getElementById('dock-back');
   if (back) {
-    back.hidden = !trail.length;
+    back.disabled = !trail.length;
     back.title = trail.length
       ? `Вернуться: ${(TABS.find(([k]) => k === trail[trail.length - 1]) || [])[1] || ''}`
       : '';
@@ -2120,7 +2170,15 @@ function wire() {
       render();
     }));
   dockBody.querySelectorAll('[data-source-open]').forEach((el) =>
-    el.addEventListener('click', () => go(window.vehaDashboard.sourceTarget(el.dataset.sourceOpen))));
+    el.addEventListener('click', () => {
+      const key = el.dataset.sourceOpen;
+      const item = window.vehaDashboard.sources(g).find((row) => row.kind === key);
+      if (item && item.problems.length) {
+        sourceOpen = sourceOpen === key ? '' : key; render();
+      } else {
+        go(window.vehaDashboard.sourceTarget(key));
+      }
+    }));
   dockBody.querySelectorAll('[data-service]').forEach((el) =>
     el.addEventListener('click', () => {
       serviceOpen = serviceOpen === el.dataset.service ? '' : el.dataset.service;
@@ -2276,6 +2334,12 @@ function wire() {
       if (RN.expanded.has(key)) RN.expanded.delete(key); else RN.expanded.add(key);
       render();
     }));
+  dockBody.querySelectorAll('[data-suite-group]').forEach((el) =>
+    el.addEventListener('click', (event) => {
+      if (!event.target.closest('summary')) return;
+      const key = el.dataset.suiteGroup;
+      if (RN.groupOpen.has(key)) RN.groupOpen.delete(key); else RN.groupOpen.add(key);
+    }));
   dockBody.querySelectorAll('[data-run]').forEach((el) =>
     el.addEventListener('click', () => startRun(el.dataset.run)));
   const rs = dockBody.querySelector('[data-run-stop]');
@@ -2344,10 +2408,22 @@ function wire() {
       CS.offset = Math.max(0, CS.offset + Number(el.dataset.casePage) * CS.limit);
       CS.loaded = false; loadTestCases();
     }));
-  dockBody.querySelectorAll('[data-case-open]').forEach((el) =>
-    el.addEventListener('click', () => openCase(el.dataset.caseOpen, el.dataset.caseRun)));
-  dockBody.querySelectorAll('[data-test]').forEach((el) =>
-    el.addEventListener('click', () => openTest(el.dataset.test)));
+  dockBody.querySelectorAll('[data-case-open]').forEach((el) => {
+    el.addEventListener('click', () => openCase(el.dataset.caseOpen, el.dataset.caseRun));
+    el.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault(); openCase(el.dataset.caseOpen, el.dataset.caseRun);
+      }
+    });
+  });
+  dockBody.querySelectorAll('[data-test]').forEach((el) => {
+    el.addEventListener('click', () => openTest(el.dataset.test));
+    el.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault(); openTest(el.dataset.test);
+      }
+    });
+  });
   dockBody.querySelectorAll('[data-export-test]').forEach((el) =>
     el.addEventListener('click', () => {
       const state = tab === 'cases' ? CS : RS;
@@ -2368,7 +2444,8 @@ function wire() {
   }));
   dockBody.querySelectorAll('[data-rgroup]').forEach((el) => el.addEventListener('click', () => {
     const key = el.dataset.rgroup;
-    if (RS.collapsed.has(key)) RS.collapsed.delete(key); else RS.collapsed.add(key);
+    const groups = RS.expanded || RS.collapsed;
+    if (groups.has(key)) groups.delete(key); else groups.add(key);
     render();
   }));
   const slow = dockBody.querySelector('[data-slowms]');
@@ -2468,8 +2545,14 @@ async function rerunFromDock(btn, nodeid) {
 /* Переключение разделов: карта или страница. Карта при возвращении
  * перерисовывается — пока страница была открыта, могли смениться размеры. */
 function showSection(next, updateUrl = true, preserveTab = false) {
+  const previousSection = section, previousTab = tab;
   section = next === 'map' ? 'map' : (SECTIONS.some(([k]) => k === next) ? next : 'home');
   if (!preserveTab) tab = section === 'map' ? 'map' : lastTab[section];
+  if (updateUrl && !preserveTab && previousSection !== section && previousTab) {
+    trail.push(previousTab);
+    if (trail.length > 20) trail.shift();
+  }
+  lastTab[section] = tab;
   const scene = section === 'map' && tab === 'map';
   document.getElementById('view-map').hidden = !scene;
   document.getElementById('view-page').hidden = scene;
@@ -2524,7 +2607,7 @@ document.addEventListener('atlas:ready', (e) => {
   // рядом с новой шапкой даже на время следующего запроса.
   RS.loaded = false; RS.tests = []; RS.total = 0;
   RS.open = null; RS.detail = null; RS.att = null; RS.attName = '';
-  RS.collapsed.clear();
+  RS.expanded.clear();
   RS.testsRequest += 1; RS.detailRequest += 1; RS.attachmentRequest += 1;
   applyFilter();
 });

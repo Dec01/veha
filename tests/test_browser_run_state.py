@@ -368,7 +368,7 @@ const assert = require('node:assert/strict');
 global.window = global;
 {dashboard}
 const savedRuns = Array.from({{length: 5}}, (_, i) => ({{
-  key: `run-${{i}}`, suite: `suite-${{i}}`, startedAt: 1700000000 + i,
+  key: `run-${{i}}`, suite: `suite-${{i}}`, startedAt: Date.now() / 1000 + i,
   total: 10, passed: 8, failed: 1, broken: 1, skipped: 1,
 }}));
 const graph = {{
@@ -402,7 +402,8 @@ assert(staticHtml.includes('Статический снимок содержит
 const failedHtml = vehaDashboard.render(
   {{...graph, meta: {{...graph.meta, partialRun: false}}, run: {{...graph.run, failed: 1}}}},
   {{isStatic: false}});
-assert(failedHtml.includes('ov-state bad'), 'failed тесты не должны иметь зелёный контекст');
+assert(failedHtml.includes('id="home-overall-state"'));
+assert(failedHtml.includes('Считаю наблюдения'), 'общий статус ждёт сводку кейсов, а не выбранный run');
 
 const live = vehaDashboard.liveSummary(
   {{total: 3, down: 1, restarting: 1, containers: []}},
@@ -895,8 +896,8 @@ def test_requirement_and_contract_are_master_detail_with_actions(tmp_path):
     dock = (STATIC / "dock.js").read_text(encoding="utf-8")
     requirement = "function requirementDetail(r)" + _between(
         dock, "function requirementDetail(r)", "let _labels = null;")
-    contract = "function contractDetail(n)" + _between(
-        dock, "function contractDetail(n)", "/* -------------------------------------------------------------- требования")
+    contract = "function contractParam(param)" + _between(
+        dock, "function contractParam(param)", "/* -------------------------------------------------------------- требования")
     script = f"""
 const assert = require('node:assert/strict');
 const esc = (s) => String(s ?? '');
@@ -916,10 +917,13 @@ assert(req.includes('data-req-test="a.json"'));
 assert(req.includes('data-atlas-node="api:a"'));
 assert(req.includes('/missing'));
 const detail = contractDetail({{id: 'api:a', meta: {{method: 'POST', path: '/users',
-  contract: {{operationId: 'createUser', tags: ['users'], params: ['clientId'],
+  contract: {{operationId: 'createUser', tags: ['users'],
+    params: ['clientId', {{name: 'id', in: 'query', required: true}}],
     body: {{required: ['name']}}, responses: ['201', '400']}}}}}});
 assert(detail.includes('createUser'));
 assert(detail.includes('clientId'));
+assert(detail.includes('id · query · обязательный'));
+assert(!detail.includes('[object Object]'));
 assert(detail.includes('data-atlas-node="api:a"'));
 assert(detail.includes('201'));
 process.stdout.write('ok');

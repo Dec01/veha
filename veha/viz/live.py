@@ -236,9 +236,14 @@ class Live:
             }
             if not doc:
                 result["note"] = f"снимка нет: {CONTAINERS_FILE} в {snapshot_dir.name}/"
-            if stale_reason:
+            if doc.get("error"):
+                result["error"] = doc["error"]
+            if doc.get("logsError"):
+                result["logsError"] = doc["logsError"]
+            stale_reason = stale_reason or str(doc.get("staleReason") or "")
+            if stale_reason or doc.get("stale"):
                 result["stale"] = True
-                result["staleReason"] = stale_reason
+                result["staleReason"] = stale_reason or "предыдущее наблюдение"
             return result
 
         key = "containers" + (":" + generation if generation else "")
@@ -314,9 +319,16 @@ class Live:
             doc = redact.strings(_read_json(self.cfg.root, snapshot_dir / MRS_FILE),
                                  skip=frozenset({"iid", "state"}))
             raw = doc.get("mrs") or []
+            stale_reason = stale_reason or str(doc.get("staleReason") or "")
+            stale = bool(stale_reason or doc.get("stale"))
             if not raw:
-                return {"enabled": False, "mrs": [], "generation": pinned,
-                        "note": f"в {MRS_FILE} нет списка merge request'ов"}
+                return {"enabled": bool(doc.get("error")), "mrs": [], "generation": pinned,
+                        "at": doc.get("scannedAt") or None,
+                        **({"error": doc["error"]} if doc.get("error") else {}),
+                        **({"stale": True, "staleReason": stale_reason or "предыдущее наблюдение"}
+                           if stale else {}),
+                        **({} if doc.get("error") else
+                           {"note": f"в {MRS_FILE} нет списка merge request'ов"})}
             checks = self._checks()
             out = []
             for mr in raw:
@@ -337,7 +349,7 @@ class Live:
             return {
                 "enabled": True,
                 "generation": pinned,
-                "at": doc.get("scannedAt") or time.time(),
+                "at": doc.get("scannedAt") or None,
                 "project": doc.get("project") or "",
                 "warn": "",
                 "opened": sum(1 for m in out if m["state"] == "opened"),
@@ -345,7 +357,8 @@ class Live:
                 "unchecked": sum(1 for m in out
                                  if m["state"] == "merged" and not m["check"]),
                 "mrs": out,
-                **({"stale": True, "staleReason": stale_reason} if stale_reason else {}),
+                **({"stale": True, "staleReason": stale_reason or "предыдущее наблюдение"}
+                   if stale else {}),
             }
 
         key = "mrs" + (":" + generation if generation else "")

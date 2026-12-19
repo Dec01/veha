@@ -1241,10 +1241,10 @@ function badges(n) {
   const st = Map2D.cov(n);
   const pct = m.coverage == null || !Number.isFinite(Number(m.coverage)) ? null : Number(m.coverage);
   const covTxt = st === 'unseen' || pct == null ? 'нет в отчёте покрытия'
-    : ({ ok: 'покрыт', part: 'покрыт частично', none: 'тестов нет' }[st]) + ` · ${pct}%`;
+    : ({ ok: 'покрыт', part: 'покрыт частично', none: 'проверки не покрыты' }[st]) + ` · ${pct}%`;
   const run = m.runStatus === 'failed'
     ? `<span class="badge bad">упал ${recNum(m.runFailed)} из ${recNum(m.runTotal)}</span>`
-    : (m.runStatus === 'passed' ? `<span class="badge ok">прогон зелёный · ${recNum(m.runTotal)}</span>`
+    : (m.runStatus === 'passed' ? `<span class="badge ok">в текущем raw зелёный · ${recNum(m.runTotal)} кейсов</span>`
       : '<span class="badge none">в прогоне не вызывался</span>');
   return `<div class="badges"><span class="badge ${st}">${esc(covTxt)}</span>${run}</div>`;
 }
@@ -1285,7 +1285,7 @@ function renderNode(d) {
         ${f.error && f.error.head ? `<div class="out">${esc(f.error.head)}</div>` : ''}
       </div>`).join('');
     if (obs.length || runFails.length) {
-      out.push(`<section><h3>Прогон · проверок ${recNum(m.checkCount)}</h3>` + runFailHtml +
+      out.push(`<section><h3>Текущий raw · проверок ${recNum(m.checkCount)}</h3>` + runFailHtml +
         fails.slice(0, 3).map((o) => `<div class="test">
           <div class="tname">${esc(o.test)}</div>
           <div class="nodeid">${esc(o.nodeid || '')}</div>
@@ -1304,7 +1304,7 @@ function renderNode(d) {
         (rest.length ? `<ul class="rows">${rest.slice(0, 5).map((o) => `<li><code>${esc(o.test)}</code>
           <span class="ev">${esc(o.status)}</span></li>`).join('')}</ul>` : '') +
         (fails.length > 3 || rest.length > 5
-          ? `<button class="more" data-goto-tab="run">все ${obs.length} — в разделе «Прогон»</button>` : '') +
+          ? `<button class="more" data-goto-tab="run">все ${obs.length} вызовов — в разделе «Прогон»</button>` : '') +
         '</section>');
     } else {
       out.push('<section><h3>Прогон</h3><p class="empty">В текущем allure-results вызовов нет</p></section>');
@@ -1628,6 +1628,7 @@ function renderDashboard() {
 
   const all = host.querySelector('[data-dashboard-all]');
   if (all) all.addEventListener('click', () => goSection('runner'));
+  if (window.vehaDashboard.bindTrendDays) window.vehaDashboard.bindTrendDays(host);
   host.querySelectorAll('[data-dashboard-section]').forEach((el) =>
     el.addEventListener('click', () => {
       const target = { req: 'specs', sys: 'sources', run: 'run' }[el.dataset.dashboardSection]
@@ -1658,8 +1659,19 @@ function renderDashboard() {
     window.vehaApi.testCases('issues', '', '', 6, 0).then((payload) => {
       if (request !== dashboardRequest) return;
       bugsHost.innerHTML = window.vehaDashboard.latestBugs(payload, window.vehaApi.isStatic);
+      const summary = payload.summary || {};
       const count = document.getElementById('home-bugs-count');
-      if (count) count.textContent = String((payload.summary || {}).issues || 0);
+      if (count) count.textContent = String(summary.issues || 0);
+      const total = document.getElementById('home-cases-total');
+      if (total) total.textContent = `${summary.passed || 0} / ${summary.total || 0}`;
+      const note = document.getElementById('home-cases-note');
+      if (note) note.textContent = `failed ${summary.failed || 0} · broken ${summary.broken || 0} · skipped ${summary.skipped || 0} · прогонов ${summary.runCount || 0}`;
+      const overall = document.getElementById('home-overall-state');
+      if (overall) {
+        overall.className = `ov-state ${summary.issues ? 'bad' : (summary.total ? 'ok' : 'unknown')}`;
+        overall.textContent = summary.issues ? 'Есть актуальные падения'
+          : (summary.total ? 'Актуальных падений нет' : 'Наблюдений нет');
+      }
       bugsHost.querySelectorAll('[data-dashboard-case]').forEach((el) =>
         el.addEventListener('click', () => window.vehaDock.openCase(el.dataset.dashboardCase, el.dataset.caseRun)));
       bugsHost.querySelectorAll('[data-dashboard-rerun]').forEach((el) =>
@@ -2052,7 +2064,7 @@ function runSearch(text) {
 function renderAc() {
   if (!acItems.length) { acEl.classList.remove('on'); return; }
   acEl.innerHTML = acItems.map((n, i) => `
-    <div class="${i === acSel ? 'sel' : ''}" data-go="${esc(n.id)}">
+    <div class="${i === acSel ? 'sel' : ''}" data-go="${esc(n.id)}" role="option" aria-selected="${i === acSel}">
       <span>${esc(n.label)}</span>
       <span class="p">${esc(n.meta.service || KIND_LABEL[n.kind] || n.kind)}</span>
     </div>`).join('');
@@ -2173,7 +2185,7 @@ function renderPalette() {
       previousKind = c.kind;
       groups.push(`<div class="pal-group">${esc(c.kind)}</div>`);
     }
-    groups.push(`<div class="pal-item ${i === palSel ? 'sel' : ''}" data-pal="${i}">
+    groups.push(`<div class="pal-item ${i === palSel ? 'sel' : ''}" data-pal="${i}" role="option" aria-selected="${i === palSel}">
       <span class="kindtag">${esc(c.kind)}</span>
       <span>${esc(c.label)}</span>
       <span class="hintk">${esc(c.hint || '')}</span>

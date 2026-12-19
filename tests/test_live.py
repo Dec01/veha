@@ -294,3 +294,33 @@ def test_invalid_current_returns_previous_generation_with_stale_reason(small_roo
     assert mrs["stale"] is True
     assert log["lines"] == ["log old"]
     assert log["stale"] is True
+
+
+def test_snapshot_level_stale_and_source_errors_are_propagated(small_root):
+    generation = _write_generation(small_root, "gold", "old")
+    (generation / "mrs.json").write_text(json.dumps({
+        "project": "group/shop", "scannedAt": 123,
+        "stale": True, "staleReason": "merge requests: источник недоступен",
+        "mrs": _mrs("old")["mrs"],
+    }), encoding="utf-8")
+    client = make_client(small_root)
+
+    mrs = client.get("/api/live/mrs", params={"ttl": 0}).json()
+    assert mrs["enabled"] is True and mrs["at"] == 123
+    assert mrs["stale"] is True and mrs["staleReason"].startswith("merge requests:")
+    assert mrs["mrs"][0]["title"] == "old"
+
+    (generation / "mrs.json").write_text(json.dumps({
+        "enabled": True, "error": "merge requests: источник недоступен", "mrs": [],
+    }), encoding="utf-8")
+    (generation / "containers.json").write_text(json.dumps({
+        "scannedAt": 456, "containers": [], "error": "containers: источник недоступен",
+        "logsError": "container logs: источник недоступен",
+    }), encoding="utf-8")
+    client = make_client(small_root)
+    mrs = client.get("/api/live/mrs", params={"ttl": 0}).json()
+    containers = client.get("/api/live/containers", params={"ttl": 0}).json()
+    assert mrs["enabled"] is True and mrs["error"].startswith("merge requests:")
+    assert containers["enabled"] is True and containers["at"] == 456
+    assert containers["error"].startswith("containers:")
+    assert containers["logsError"].startswith("container logs:")

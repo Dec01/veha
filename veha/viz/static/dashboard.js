@@ -48,16 +48,14 @@ window.vehaDashboard = (function () {
     invalid: 'неверные данные',
   };
   const OPTIONAL_SOURCES = new Set(['load.profile']);
-
-  function selectedSavedRun(graph) {
-    const run = graph.run || {};
-    const key = run.runKey || run.key || '';
-    return (graph.savedRuns || []).find((item) => item.key === key) || null;
-  }
+  let trendDays = 7;
+  let trendGraph = null;
+  let trendStatic = false;
 
   function sources(graph) {
     return ((graph.artifacts || {}).artifacts || []).map((item) => ({
       kind: item.kind,
+      file: item.file || '',
       label: SOURCE_LABELS[item.kind] || item.kind || 'Источник',
       state: item.state || 'invalid',
       stateLabel: STATE_LABELS[item.state] || item.state || 'неизвестно',
@@ -97,8 +95,13 @@ window.vehaDashboard = (function () {
       const values = nodes.map((n) => Number(n.meta.coverage))
         .filter((v) => Number.isFinite(v));
       const fallback = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-      return { service, count: nodes.length,
-        value: averaged.value == null ? fallback : averaged.value };
+      const value = averaged.value == null ? fallback : averaged.value;
+      return { service, count: nodes.length, value,
+        totalEndpoints: nodes.length, avgCoverage: value,
+        full: nodes.filter((n) => n.meta.status === 'full').length,
+        partial: nodes.filter((n) => n.meta.status === 'partial').length,
+        empty: nodes.filter((n) => n.meta.status === 'empty').length,
+        calls: nodes.reduce((sum, n) => sum + (Number(n.meta.calls) || 0), 0) };
     }).sort((a, b) => (a.value == null ? 101 : a.value) - (b.value == null ? 101 : b.value)
       || b.count - a.count || a.service.localeCompare(b.service));
   }
@@ -107,7 +110,8 @@ window.vehaDashboard = (function () {
     const missing = ((graph.coverage || {}).missingTop || [])[0];
     const requirements = (graph.specs || {}).requirements || [];
     const unchecked = requirements.filter((r) => !num(r.testCount)).length;
-    const sourceIssues = sources(graph).filter((s) => !s.optional && s.state !== 'ok');
+    const sourceIssues = sources(graph).filter((s) => !s.optional
+      && (s.state !== 'ok' || s.problems.length));
     const items = [];
     if (missing) items.push({ cls: 'part', title: `Пробелы покрытия: ${missing.tc}`,
       note: `${plural(missing.count, ['эндпоинт', 'эндпоинта', 'эндпоинтов'])} требуют этой проверки`,
@@ -161,38 +165,71 @@ window.vehaDashboard = (function () {
   }
 
   function runTrend(graph, isStatic) {
-    const rows = (graph.savedRuns || []).slice(-6);
-    if (!rows.length) return '<div id="home-trend-data" class="home-empty">читаю историю прогонов…</div>';
-    return `<div class="home-trend" aria-label="Исходы последних прогонов">${rows.map((item) => {
-      const total = num(item.total);
-      const rate = total ? Math.max(2, Math.round(num(item.passed) / total * 100)) : 2;
-      const bad = num(item.failed) + num(item.broken) > 0;
-      const label = `${item.suiteLabel || item.label || item.suite || item.key}: ${num(item.passed)}/${total || '—'}, ${dateText(item.startedAt)}`;
-      const body = `<span class="home-trend-track"><i class="${bad ? 'bad' : ''}" data-css="height:${rate}%"></i></span>
-        <small>${esc(shortDate(item.startedAt))}</small>`;
+    trendGraph = graph;
+    trendStatic = isStatic;
+    const all = (graph.savedRuns || []).slice().sort((a, b) =>
+      (timeMs(a.startedAt) || 0) - (timeMs(b.startedAt) || 0));
+    if (!all.length) return '<div id="home-trend-data" class="home-empty">читаю историю прогонов…</div>';
+    const cutoff = trendDays === 'all' ? 0 : Date.now() - Number(trendDays) * 86400000;
+    const rows = all.filter((item) => !cutoff || (timeMs(item.startedAt) || 0) >= cutoff);
+    const ranges = [[7, '7 дней'], [30, '30 дней'], ['all', 'Всё']].map(([value, label]) =>
+      `<button data-trend-days="${value}" aria-pressed="${trendDays === value}">${label}</button>`).join('');
+    const controls = `<div class="home-trend-toolbar"><span class="seg">${ranges}</span>
+      <span class="home-trend-legend"><i class="st-passed"></i>passed <i class="st-failed"></i>failed
+      <i class="st-broken"></i>broken <i class="st-skipped"></i>skipped</span></div>`;
+    if (!rows.length) return `<div class="home-trend-wrap">${controls}
+      <div class="home-empty">За выбранный период прогонов нет</div></div>`;
+    const bars = rows.map((item) => {
+      const statuses = [
+        ['passed', num(item.passed)], ['failed', num(item.failed)],
+        ['broken', num(item.broken)], ['skipped', num(item.skipped)],
+      ];
+      const known = statuses.reduce((sum, [, count]) => sum + count, 0);
+      const total = Math.max(num(item.total), known);
+      const unknown = Math.max(0, total - known);
+      const parts = [...statuses, ['unknown', unknown]].filter(([, count]) => count > 0);
+      const tracks = parts.map(([status, count]) => {
+        const height = total ? Math.max(0.35, count / total * 100) : 0;
+        return `<i class="st-${status}" data-css="height:${height}%" title="${status}: ${count}"></i>`;
+      }).join('');
+      const label = `${item.suiteLabel || item.label || item.suite || item.key}: ${dateText(item.startedAt)}; `
+        + parts.map(([status, count]) => `${status} ${count}`).join(', ');
+      const body = `<span class="home-trend-track">${tracks}</span><small>${esc(shortDate(item.startedAt))}</small>`;
       return isStatic
         ? `<div class="home-trend-item disabled" title="${esc(label)}">${body}</div>`
         : `<button class="home-trend-item" data-dashboard-run="${esc(item.key)}" title="${esc(label)}">${body}</button>`;
-    }).join('')}</div>`;
+    }).join('');
+    return `<div class="home-trend-wrap">${controls}<div class="home-trend-scroll">
+      <div class="home-trend" aria-label="Статусы кейсов по прогонам">${bars}</div></div></div>`;
+  }
+
+  function setTrendDays(value) {
+    trendDays = value === 'all' ? 'all' : Number(value) === 30 ? 30 : 7;
+    const current = document.querySelector('.home-trend-wrap');
+    if (current && trendGraph) current.outerHTML = runTrend(trendGraph, trendStatic);
+    bindTrendDays(document);
+  }
+
+  function bindTrendDays(root) {
+    root.querySelectorAll('[data-trend-days]').forEach((el) => {
+      if (el.dataset.trendBound) return;
+      el.dataset.trendBound = '1';
+      el.addEventListener('click', () => setTrendDays(el.dataset.trendDays));
+    });
   }
 
   function render(graph, options) {
     const opts = options || {};
     const meta = graph.meta || {};
-    const run = graph.run || {};
-    const saved = selectedSavedRun(graph);
-    const suite = saved && (saved.suiteLabel || saved.label || saved.suite)
-      || run.suiteLabel || run.suite || 'текущий прогон';
     const partial = meta.partialRun === true;
     const summary = (graph.coverage || {}).summary || {};
-    const runTotal = num(run.total);
-    const failed = num(run.failed) + num(run.broken);
     const nodes = num(meta.nodes) || (graph.nodes || []).length;
     const edges = num(meta.edges) || ((graph.edgeSets || {}).structure || graph.edges || []).length;
     const src = sources(graph);
     const sourceOk = src.filter((item) => item.state === 'ok').length;
     const sourceMissing = src.filter((item) => item.state === 'missing' && !item.optional).length;
-    const sourceBad = src.filter((item) => !['ok', 'missing'].includes(item.state)).length;
+    const sourceBad = src.filter((item) => !['ok', 'missing'].includes(item.state)
+      || item.problems.length).length;
     const optionalMissing = src.filter((item) => item.state === 'missing' && item.optional);
     const requirements = (graph.specs || {}).requirements || [];
     const reqLinked = requirements.filter((r) => num(r.testCount) > 0).length;
@@ -200,15 +237,10 @@ window.vehaDashboard = (function () {
     const scopeText = scope.system && scope.env ? `${scope.system}/${scope.env}` : '';
     const coverageMeta = (graph.coverage || {}).meta || {};
     const generated = coverageMeta.cumulative ? coverageMeta.updatedAt : coverageMeta.generated || '';
-
-    const contextStatus = runTotal
-      ? `<span class="ov-state ${partial ? 'part' : (failed ? 'bad' : 'ok')}">${
-        partial ? 'Частичный прогон' : (failed ? 'Есть падения' : 'Прогон зелёный')}</span>`
-      : '<span class="ov-state unknown">Прогон не выбран</span>';
     const context = `<div class="ov-context">
-      <div class="home-title"><h1>Состояние качества</h1>
-        <p>${esc(suite)}${scopeText ? ` · ${esc(scopeText)}` : ''} · начало ${esc(dateText(run.startedAt))}</p></div>
-      ${contextStatus}
+      <div class="home-title"><h1>Общее состояние качества</h1>
+        <p>Последнее состояние каждого кейса${scopeText ? ` · ${esc(scopeText)}` : ''} · выбранный прогон — отдельный срез</p></div>
+      <span id="home-overall-state" class="ov-state unknown">Считаю наблюдения…</span>
       <span class="spacer"></span>
       <button class="btn sm" data-dashboard-all>История прогонов</button>
       <button class="act primary sm" data-dashboard-section="runner">Запустить прогон</button>
@@ -217,11 +249,12 @@ window.vehaDashboard = (function () {
       ${esc(dateText(generated))}. Выбранный прогон — отдельный срез результатов.</div>` : ''}`;
 
     const cards = `<div class="ov-kpis">
-      ${kpi('Выбранный прогон', `${num(run.passed)} / ${runTotal || '—'}`,
-        `failed ${num(run.failed)} · broken ${num(run.broken)} · skipped ${num(run.skipped)}`,
-        failed ? 'bad' : '', 'run')}
+      ${kpi('Все кейсы', 'читаю…',
+        '<span id="home-cases-note">последнее состояние каждого variant</span>',
+        '', 'cases', 'home-cases-total')}
       ${kpi('Актуальное покрытие', esc(pct(summary.avg)),
-        `${num(summary.endpoints)} эндпоинтов · ${num(summary.runCount)} прогонов${
+        `${num(summary.endpoints)} эндпоинтов · ${summary.runCount == null
+          ? 'история не размечена' : `${num(summary.runCount)} прогонов`}${
           summary.fullBaseline ? ' · полный API-baseline' : ' · накопленные наблюдения'}`,
         '', 'overview')}
       ${kpi(partial ? 'Требования · этот прогон' : 'Требования',
@@ -289,7 +322,10 @@ window.vehaDashboard = (function () {
     const recent = document.getElementById('home-runs-data');
     if (!trend && !recent) return;
     const items = historyItems(history);
-    if (trend) trend.outerHTML = runTrend({ savedRuns: items }, true);
+    if (trend) {
+      trend.outerHTML = runTrend({ savedRuns: items }, true);
+      bindTrendDays(document);
+    }
     if (recent) recent.outerHTML = recentRuns({ savedRuns: items, run: {} }, true)
       || '<div class="home-empty">Сохранённых прогонов пока нет</div>';
   }
@@ -311,5 +347,5 @@ window.vehaDashboard = (function () {
   }
 
   return { render, liveSummary, sources, sourceTarget, serviceCoverage, attention, latestBugs,
-    historyItems, fillHistory, dateText };
+    historyItems, fillHistory, dateText, runTrend, setTrendDays, bindTrendDays };
 }());

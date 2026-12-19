@@ -125,6 +125,8 @@ code, kbd { font-family: var(--mono); font-size: .9em; }
 .btn:hover, button.act:hover { border-color: var(--ink-3); }
 .btn:disabled, button.act:disabled { opacity: .5; cursor: default; }
 .btn.sm, button.act.sm, .act.sm { padding: .3rem .55rem; font-size: 12px; }
+.back-nav { margin-right: 4px; border-color: var(--ink-3); }
+.back-nav:disabled { border-color: var(--line); }
 button.act.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 button.act.primary:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 
@@ -698,20 +700,25 @@ img.shot { max-width: 100%; border-radius: 6px; border: 1px solid var(--line); }
 .case-row .nm strong, .case-row .nm small { display: block; }
 .case-row .nm small { margin-top: 2px; color: var(--ink-3); font-size: 10.5px; }
 .case-row .nm .nodeid { overflow-wrap: anywhere; }
-.home-trend { display: flex; align-items: end; gap: 10px; height: 116px; padding: 8px 4px 0; }
+.home-trend-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 5px; }
+.home-trend-toolbar .seg button { padding: 3px 8px; font-size: 10.5px; }
+.home-trend-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; color: var(--ink-3); font-size: 9.5px; }
+.home-trend-legend i { width: 7px; height: 7px; border-radius: 2px; }
+.home-trend-legend i:not(:first-child) { margin-left: 4px; }
+.home-trend-scroll { overflow-x: auto; padding-bottom: 3px; }
+.home-trend { display: flex; align-items: end; gap: 8px; height: 116px; padding: 8px 4px 0; min-width: max-content; }
 .home-trend-item {
-  display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: end; gap: 5px;
+  display: flex; flex: 0 0 34px; flex-direction: column; align-items: center; justify-content: end; gap: 5px;
   height: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink-3); cursor: pointer;
 }
 .home-trend-item.disabled { cursor: default; }
 .home-trend-track {
-  display: flex; align-items: end; width: min(38px, 70%); height: 88px; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: end; width: 28px; height: 88px; overflow: hidden;
   border-radius: 4px 4px 0 0; background: var(--bg-alt);
 }
-.home-trend-track i { display: block; width: 100%; background: var(--accent); transition: height 180ms ease-out; }
-.home-trend-track i.bad { background: var(--fail); }
+.home-trend-track i { display: block; flex: none; width: 100%; min-height: 1px; transition: height 180ms ease-out; }
 .home-trend-item:hover .home-trend-track { outline: 1px solid var(--ink-3); outline-offset: 2px; }
-.home-trend-item small { font-size: 10px; }
+.home-trend-item small { font-size: 10px; white-space: nowrap; }
 .home-note, .home-empty { margin: 8px 0 0; color: var(--ink-3); font-size: 11px; }
 .home-services { display: grid; gap: 4px; }
 .home-service {
@@ -841,3 +848,27 @@ img.shot { max-width: 100%; border-radius: 6px; border: 1px solid var(--line); }
 .pal-item:hover, .pal-item.sel { background: var(--bg-alt); }
 .pal-item .kindtag { flex: none; min-width: 72px; color: var(--ink-3); font-size: 10px; }
 .pal-item .hintk { margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: 11px; }
+
+
+/* Группы наборов раннера и диагностика источников. */
+.suite-group { border: 1px solid var(--line); border-radius: var(--radius); margin: 0 0 .65rem; background: var(--surface); }
+.suite-group > summary { cursor: pointer; padding: .65rem .8rem; font-weight: 600; display: flex; align-items: center; gap: .5rem; }
+.suite-group > .suites { padding: 0 .65rem .65rem; }
+
+@media (max-width: 900px) {
+  .groups::after { content: '›'; position: sticky; right: 0; display: grid; place-items: center;
+    min-width: 20px; align-self: stretch; background: var(--bg); color: var(--ink-3); pointer-events: none; }
+}
+
+@media (max-width: 700px) {
+  /* Мобильная сцена прокручивается внутри себя и не обрезает группы. */
+  .map-wrap { flex: 1 1 46vh; min-height: 320px; overflow: auto; overscroll-behavior-x: contain;
+    scrollbar-gutter: stable; }
+  .map-wrap.volume { min-height: 46vh; }
+  .map2d { min-width: 760px; }
+  .card { max-height: 42vh; }
+  .suite-group > summary { min-height: 42px; }
+}
+
+.m-http { font: 700 8px var(--sans); fill: var(--ink-3); pointer-events: none; }
+.m-node:hover .m-http, .m-node:focus-visible .m-http { fill: var(--ink); }

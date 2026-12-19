@@ -156,6 +156,8 @@ def _merge_endpoint(old: Dict[str, Any], new: Dict[str, Any]) -> Dict[str, Any]:
     old_calls, new_calls = old.get("calls"), new.get("calls")
     if isinstance(old_calls, (int, float)) and isinstance(new_calls, (int, float)):
         out["calls"] = old_calls + new_calls
+    if old.get("timing") is not None or new.get("timing") is not None:
+        out["timing"] = core_sources._merge_timing(old.get("timing"), new.get("timing"))
     old_runs = list(old.get("coverageRuns") or [])
     last_run = new.get("lastRun") or old.get("lastRun")
     run_id = (last_run or {}).get("id") if isinstance(last_run, dict) else None
@@ -204,7 +206,7 @@ def _coverage_summary(endpoints: List[Dict[str, Any]], current_extras: Dict[str,
         group["avgCoverage"] = round(sum(values_) / len(values_), 2) if values_ else None
         service_rows.append(group)
     service_rows.sort(key=lambda row: row["label"])
-    run_count = len(run_ids)
+    run_count = len(run_ids) or None
     extras = dict(old_extras or current_extras)
     extras["summary"] = {
         "avg": avg, "endpoints": len(endpoints),
@@ -301,8 +303,14 @@ def apply(sources: core_sources.Sources) -> core_sources.Sources:
         "attachments": set(redact.data(saved_allure.get("attachments") or [])),
     }
     cov_doc = redact.data(doc.get("coverage") or {})
-    coverage = {e.get("id"): e for e in cov_doc.get("endpoints") or []
-                if isinstance(e, dict) and e.get("id")}
+    saved_rows = [e for e in cov_doc.get("endpoints") or [] if isinstance(e, dict)]
+    templates = {e.get("path", "") for e in saved_rows}
+    coverage: Dict[str, dict] = {}
+    for row in saved_rows:
+        path = core_sources.canonical_path(row.get("path", ""), templates)
+        normalized = {**row, "path": path}
+        key = core_sources.api_id(normalized.get("method", ""), path)
+        coverage[key] = _merge_endpoint(coverage[key], normalized) if key in coverage else normalized
     docs = dict(sources.artifacts.docs)
     for kind, artifact in (doc.get("artifacts") or {}).items():
         if kind in OBSERVED_KINDS and isinstance(artifact, dict):
@@ -325,12 +333,15 @@ def _final_attachments(tests: Iterable[dict]) -> List[str]:
     return sorted(found)
 
 
-def update(cfg: Config, scope: Scope, suite: Any, *, run_id: str = "") -> None:
+def update(cfg: Config, scope: Scope, suite: Any, *, run_id: str = "",
+           coverage_fresh: bool = True) -> None:
     """Обновить state из только что завершённого опубликованного прогона.
 
     Атомарность между history и state не имитируется: вызывающая сторона показывает сбой
     записи. Повторное обновление того же прогона идемпотентно по ключам тестов и связей.
     ``run_id`` отделяет текущие наблюдения от истории в append-артефактах агента.
+    ``coverage_fresh=False`` запрещает связывать лежащий с прошлого запуска coverage.json
+    с новым run id: тесты и свежие наблюдения всё равно обновляются, покрытие сохраняется.
     """
     current = core_sources.load(cfg, scope)
     path = state_path(cfg, scope)
@@ -372,11 +383,15 @@ def update(cfg: Config, scope: Scope, suite: Any, *, run_id: str = "") -> None:
         calls.setdefault(eid, []).extend(records)
 
     old_cov = list(((old.get("coverage") or {}).get("endpoints")) or [])
+    old_extras = dict((old.get("coverage") or {}).get("extras") or {})
     observation = {"id": run_id, "suite": getattr(suite, "key", "")} if run_id else {}
     current_rows = [dict(e, id=e.get("id") or core_sources.api_id(
         e.get("method", ""), e.get("path", "")), lastRun=observation)
-        for e in current.coverage.values()]
-    if full and scope_name == "api":
+        for e in current.coverage.values()] if coverage_fresh else []
+    if not coverage_fresh:
+        endpoints = old_cov
+        run_ids = set((old.get("coverage") or {}).get("runIds") or [])
+    elif full and scope_name == "api":
         endpoints = current_rows
         run_ids = {run_id} if run_id else set()
     else:
@@ -390,10 +405,14 @@ def update(cfg: Config, scope: Scope, suite: Any, *, run_id: str = "") -> None:
         if run_id:
             run_ids.add(run_id)
     updated_at = time.time()
+    coverage_updated_at = updated_at if coverage_fresh else float(
+        (old_extras.get("summary") or {}).get("updatedAt") or old.get("updatedAt") or updated_at)
     extras = _coverage_summary(
-        endpoints, dict(current.coverage_extras),
-        dict((old.get("coverage") or {}).get("extras") or current.coverage_extras),
-        run_ids=run_ids, updated_at=updated_at, full_api=bool(full and scope_name == "api"))
+        endpoints, dict(current.coverage_extras) if coverage_fresh else {},
+        old_extras or dict(current.coverage_extras),
+        run_ids=run_ids, updated_at=coverage_updated_at,
+        full_api=bool((old_extras.get("summary") or {}).get("fullBaseline")
+                      if not coverage_fresh else (full and scope_name == "api")))
 
     problems: List[str] = []
     if not full and touched_ambiguous:
