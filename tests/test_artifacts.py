@@ -18,7 +18,7 @@ from veha.core import sources
 
 def test_every_demo_artifact_passes_validate(demo_root):
     files = sorted((demo_root / "atlas").rglob("*.json"))
-    assert len(files) == 8
+    assert len(files) == 9
     for f in files:
         doc = artifacts.read(f)
         assert artifacts.validate(doc) == [], f
@@ -30,7 +30,7 @@ def test_demo_set_is_all_ok_and_in_default_scope(demo_root):
     arts = sources.load_artifacts(config.load(demo_root))
     assert arts.scope == Scope()
     states = {k: s.state for k, s in arts.statuses.items()}
-    assert states == {k: ("missing" if k == "load.profile" else "ok") for k in KINDS}
+    assert states == {k: "ok" for k in KINDS}
     assert arts.problems == [] and arts.ignored == []
 
 
@@ -202,15 +202,15 @@ def test_missing_payload_key_is_a_warning_not_silent_ok(small_root):
     assert st.state == "ok" and any("records" in w for w in st.warnings)
 
 
-def test_load_profile_is_not_read_until_agreed(small_root):
+def test_load_profile_without_profiles_key_is_an_explicit_warning(small_root):
     path = artifact_path(small_root, "load.profile")
     path.write_text(json.dumps({"version": 2, "kind": "load.profile",
                                 "scope": {"system": "default", "env": "default"},
                                 "collected_at": "2026-10-06T10:00:00+03:00",
                                 "collector": "partest-load"}), encoding="utf-8")
     st = sources.load_artifacts(config.load(small_root)).statuses["load.profile"]
-    assert any("не согласован" in w for w in st.warnings)
-    assert "load.profile" not in sources.PAYLOAD_KEY
+    assert st.state == "ok" and any("profiles" in w for w in st.warnings)
+    assert sources.PAYLOAD_KEY["load.profile"] == "profiles"
 
 
 def test_server_reads_the_schema_the_agent_writes():

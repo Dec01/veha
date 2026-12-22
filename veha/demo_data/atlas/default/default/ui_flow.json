@@ -9,7 +9,7 @@
  "collector": "veha-demo/generate",
  "links": [
   {
-   "screen": "#/admin/accounts",
+   "screen": "/#/admin/accounts",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -18,7 +18,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/admin/accounts",
+   "screen": "/#/admin/accounts",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -27,7 +27,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/admin/accounts",
+   "screen": "/#/admin/accounts",
    "control": "account-role-select",
    "action": "click",
    "method": "GET",
@@ -36,7 +36,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/admin/accounts",
+   "screen": "/#/admin/accounts",
    "control": "account-toggle-active",
    "action": "click",
    "method": "PUT",
@@ -45,7 +45,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/admin/accounts",
+   "screen": "/#/admin/accounts",
    "control": "accounts-audit-link",
    "action": "click",
    "method": "GET",
@@ -54,7 +54,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/admin/accounts",
+   "screen": "/#/admin/accounts",
    "control": "accounts-table",
    "action": "click",
    "method": "GET",
@@ -63,7 +63,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/billing/invoices",
+   "screen": "/#/billing/invoices",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -72,7 +72,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/billing/invoices",
+   "screen": "/#/billing/invoices",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -81,7 +81,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/billing/invoices",
+   "screen": "/#/billing/invoices",
    "control": "invoice-issue-btn",
    "action": "click",
    "method": "POST",
@@ -90,7 +90,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/billing/invoices",
+   "screen": "/#/billing/invoices",
    "control": "invoice-refund-btn",
    "action": "click",
    "method": "POST",
@@ -99,7 +99,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/billing/invoices",
+   "screen": "/#/billing/invoices",
    "control": "invoice-send-btn",
    "action": "click",
    "method": "POST",
@@ -108,7 +108,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/billing/invoices",
+   "screen": "/#/billing/invoices",
    "control": "invoices-table",
    "action": "click",
    "method": "GET",
@@ -117,7 +117,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/catalog/products",
+   "screen": "/#/catalog/products",
    "control": null,
    "action": "click",
    "method": "POST",
@@ -126,7 +126,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/catalog/products",
+   "screen": "/#/catalog/products",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -135,7 +135,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/catalog/products",
+   "screen": "/#/catalog/products",
    "control": "catalog-create-product-btn",
    "action": "click",
    "method": "GET",
@@ -144,7 +144,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/catalog/products",
+   "screen": "/#/catalog/products",
    "control": "catalog-create-product-btn",
    "action": "click",
    "method": "POST",
@@ -153,7 +153,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/catalog/products",
+   "screen": "/#/catalog/products",
    "control": "catalog-create-product-btn",
    "action": "click",
    "method": "POST",
@@ -162,7 +162,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/catalog/products",
+   "screen": "/#/catalog/products",
    "control": "catalog-filter-category",
    "action": "click",
    "method": "GET",
@@ -171,7 +171,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/catalog/products",
+   "screen": "/#/catalog/products",
    "control": "catalog-products-table",
    "action": "click",
    "method": "GET",
@@ -180,7 +180,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/catalog/products",
+   "screen": "/#/catalog/products",
    "control": "catalog-search-input",
    "action": "click",
    "method": "GET",
@@ -189,7 +189,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/catalog/products/51",
+   "screen": "/#/catalog/products/{id}",
    "control": null,
    "action": "click",
    "method": "POST",
@@ -198,7 +198,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/catalog/products/51",
+   "screen": "/#/catalog/products/{id}",
    "control": "product-add-variant-btn",
    "action": "click",
    "method": "POST",
@@ -207,7 +207,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/catalog/products/51",
+   "screen": "/#/catalog/products/{id}",
    "control": "product-price-input",
    "action": "click",
    "method": "PUT",
@@ -216,7 +216,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/catalog/products/51",
+   "screen": "/#/catalog/products/{id}",
    "control": "product-stock-widget",
    "action": "click",
    "method": "GET",
@@ -225,7 +225,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/catalog/products/51",
+   "screen": "/#/catalog/products/{id}",
    "control": "product-summary-panel",
    "action": "click",
    "method": "GET",
@@ -234,7 +234,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/catalog/products/51",
+   "screen": "/#/catalog/products/{id}",
    "control": "product-summary-panel",
    "action": "click",
    "method": "GET",
@@ -243,7 +243,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/catalog/products/51",
+   "screen": "/#/catalog/products/{id}",
    "control": "product-variants-table",
    "action": "click",
    "method": "GET",
@@ -252,7 +252,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/crm/campaigns",
+   "screen": "/#/crm/campaigns",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -261,7 +261,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/crm/campaigns",
+   "screen": "/#/crm/campaigns",
    "control": "campaign-create-btn",
    "action": "click",
    "method": "POST",
@@ -270,7 +270,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/crm/campaigns",
+   "screen": "/#/crm/campaigns",
    "control": "campaign-create-btn",
    "action": "click",
    "method": "GET",
@@ -279,7 +279,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/crm/campaigns",
+   "screen": "/#/crm/campaigns",
    "control": "campaign-launch-btn",
    "action": "click",
    "method": "POST",
@@ -288,7 +288,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/crm/campaigns",
+   "screen": "/#/crm/campaigns",
    "control": "campaigns-table",
    "action": "click",
    "method": "GET",
@@ -297,7 +297,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/crm/customers",
+   "screen": "/#/crm/customers",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -306,7 +306,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/crm/customers",
+   "screen": "/#/crm/customers",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -315,7 +315,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/crm/customers",
+   "screen": "/#/crm/customers",
    "control": "customer-loyalty-panel",
    "action": "click",
    "method": "GET",
@@ -324,7 +324,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/crm/customers",
+   "screen": "/#/crm/customers",
    "control": "customer-segment-chip",
    "action": "click",
    "method": "GET",
@@ -333,7 +333,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/crm/customers",
+   "screen": "/#/crm/customers",
    "control": "customers-create-btn",
    "action": "click",
    "method": "POST",
@@ -342,7 +342,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/crm/customers",
+   "screen": "/#/crm/customers",
    "control": "customers-table",
    "action": "click",
    "method": "GET",
@@ -351,7 +351,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/orders",
+   "screen": "/#/orders",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -360,7 +360,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/orders",
+   "screen": "/#/orders",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -369,7 +369,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/orders",
+   "screen": "/#/orders",
    "control": "orders-create-btn",
    "action": "click",
    "method": "POST",
@@ -378,7 +378,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders",
+   "screen": "/#/orders",
    "control": "orders-create-btn",
    "action": "click",
    "method": "POST",
@@ -387,7 +387,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders",
+   "screen": "/#/orders",
    "control": "orders-create-btn",
    "action": "click",
    "method": "GET",
@@ -396,7 +396,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders",
+   "screen": "/#/orders",
    "control": "orders-create-btn",
    "action": "click",
    "method": "POST",
@@ -405,7 +405,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders",
+   "screen": "/#/orders",
    "control": "orders-export-btn",
    "action": "click",
    "method": "POST",
@@ -414,7 +414,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders",
+   "screen": "/#/orders",
    "control": "orders-filter-status",
    "action": "click",
    "method": "GET",
@@ -423,7 +423,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders",
+   "screen": "/#/orders",
    "control": "orders-table",
    "action": "click",
    "method": "GET",
@@ -432,7 +432,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -441,7 +441,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -450,7 +450,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": "order-cancel-btn",
    "action": "click",
    "method": "POST",
@@ -459,7 +459,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": "order-confirm-btn",
    "action": "click",
    "method": "POST",
@@ -468,7 +468,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": "order-header-panel",
    "action": "click",
    "method": "GET",
@@ -477,7 +477,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": "order-lines-table",
    "action": "click",
    "method": "GET",
@@ -486,7 +486,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": "order-payment-panel",
    "action": "click",
    "method": "GET",
@@ -495,7 +495,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": "order-payment-panel",
    "action": "click",
    "method": "POST",
@@ -504,7 +504,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": "order-payment-panel",
    "action": "click",
    "method": "GET",
@@ -513,7 +513,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": "order-return-btn",
    "action": "click",
    "method": "GET",
@@ -522,7 +522,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": "order-return-btn",
    "action": "click",
    "method": "POST",
@@ -531,7 +531,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": "order-shipment-panel",
    "action": "click",
    "method": "POST",
@@ -540,7 +540,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/orders/49",
+   "screen": "/#/orders/{id}",
    "control": "order-shipment-panel",
    "action": "click",
    "method": "GET",
@@ -549,7 +549,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/reports/sales",
+   "screen": "/#/reports/sales",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -558,7 +558,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/reports/sales",
+   "screen": "/#/reports/sales",
    "control": "sales-export-btn",
    "action": "click",
    "method": "POST",
@@ -567,7 +567,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/reports/sales",
+   "screen": "/#/reports/sales",
    "control": "sales-period-picker",
    "action": "click",
    "method": "GET",
@@ -576,7 +576,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/reports/sales",
+   "screen": "/#/reports/sales",
    "control": "sales-report-chart",
    "action": "click",
    "method": "GET",
@@ -585,7 +585,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/warehouse/purchases/52",
+   "screen": "/#/warehouse/purchases/{id}",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -594,7 +594,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/warehouse/purchases/52",
+   "screen": "/#/warehouse/purchases/{id}",
    "control": "purchase-approve-btn",
    "action": "click",
    "method": "POST",
@@ -603,7 +603,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/warehouse/purchases/52",
+   "screen": "/#/warehouse/purchases/{id}",
    "control": "purchase-header-panel",
    "action": "click",
    "method": "GET",
@@ -612,7 +612,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/warehouse/purchases/52",
+   "screen": "/#/warehouse/purchases/{id}",
    "control": "purchase-header-panel",
    "action": "click",
    "method": "GET",
@@ -621,7 +621,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/warehouse/purchases/52",
+   "screen": "/#/warehouse/purchases/{id}",
    "control": "purchase-lines-table",
    "action": "click",
    "method": "GET",
@@ -630,7 +630,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/warehouse/purchases/52",
+   "screen": "/#/warehouse/purchases/{id}",
    "control": "purchase-receive-btn",
    "action": "click",
    "method": "POST",
@@ -639,7 +639,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/warehouse/stock",
+   "screen": "/#/warehouse/stock",
    "control": null,
    "action": "click",
    "method": "GET",
@@ -648,7 +648,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/warehouse/stock",
+   "screen": "/#/warehouse/stock",
    "control": "stock-move-btn",
    "action": "click",
    "method": "POST",
@@ -657,7 +657,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/warehouse/stock",
+   "screen": "/#/warehouse/stock",
    "control": "stock-recount-btn",
    "action": "click",
    "method": "POST",
@@ -666,7 +666,7 @@
    "confidence": "direct"
   },
   {
-   "screen": "#/warehouse/stock",
+   "screen": "/#/warehouse/stock",
    "control": "stock-table",
    "action": "click",
    "method": "GET",
@@ -675,7 +675,7 @@
    "confidence": "window"
   },
   {
-   "screen": "#/warehouse/stock",
+   "screen": "/#/warehouse/stock",
    "control": "stock-warehouse-filter",
    "action": "click",
    "method": "GET",

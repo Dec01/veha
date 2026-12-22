@@ -2972,6 +2972,50 @@ def bus_record(ev: dict) -> dict:
             "http": {"requests": ev.get("httpCalls", 0), "writes": ev.get("httpWrites", 0)}}
 
 
+def write_load_profile() -> None:
+    """Два вымышленных замера: завершённый и остановленный по порогу."""
+    started = RUN_START - timedelta(minutes=30)
+    rows = []
+    for index, (path, status, total, success, server_5xx, slope, degradation) in enumerate([
+        ("/api/v1/orders", "completed", 1200, 1180, 4, 0.0, "stable"),
+        ("/api/v1/orders/report/sales", "stopped", 300, 270, 12, 18.0, "moderate"),
+    ], 1):
+        errors = total - success
+        rows.append({
+            "operation": {
+                "method": "GET", "path": path,
+                "canonicalPath": path.replace("{id}", "{}"),
+                "key": f"GET {path.replace('{id}', '{}')}",
+            },
+            "profile": {"name": "steady-read" if index == 1 else "stress-read",
+                        "type": "linear" if index == 1 else "stress"},
+            "run": {
+                "id": f"load-demo-{index}",
+                "startedAt": started.isoformat(timespec="seconds"),
+                "finishedAt": (started + timedelta(minutes=5)).isoformat(timespec="seconds"),
+                "status": status,
+            },
+            "metrics": {
+                "totalRequests": total, "successRequests": success, "errorRequests": errors,
+                "server5xxRequests": server_5xx,
+                "actualRps": round(total / 300.0, 2), "durationSec": 300.0,
+                "successRatePct": round(success / total * 100.0, 2),
+                "errorRatePct": round(errors / total * 100.0, 2),
+                "server5xxRatePct": round(server_5xx / total * 100.0, 2),
+                "latencyMs": {"p50": 40.0 + index * 10, "p95": 80.0 + index * 30,
+                              "p99": 120.0 + index * 60, "max": 200.0 + index * 100},
+                "saturationPointConcurrency": 40 if index == 1 else 24,
+                "degradationSlopePctPerMin": slope,
+                "degradationStatus": degradation,
+            },
+            "events": [] if status == "completed" else [
+                {"event": "stopped", "reasons": ["демонстрационный порог p95"]},
+            ],
+            "evidence": "measured",
+        })
+    write_artifact("load.profile", {"profiles": rows})
+
+
 # ===========================================================================
 # 13. Сборка набора
 # ===========================================================================
@@ -3017,6 +3061,7 @@ def main() -> None:
             path=list(r.get("path") or []), children=r.get("children", 0),
             anchors=dict(r.get("anchors") or {}))
         for r in reqs]))
+    write_load_profile()
     write_container_logs()
     write_runs(coverage, corpus)
     write_mr_checks()

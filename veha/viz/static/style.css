@@ -872,3 +872,12 @@ img.shot { max-width: 100%; border-radius: 6px; border: 1px solid var(--line); }
 
 .m-http { font: 700 8px var(--sans); fill: var(--ink-3); pointer-events: none; }
 .m-node:hover .m-http, .m-node:focus-visible .m-http { fill: var(--ink); }
+
+/* Три измерения покрытия: значение и расшифровка не слипаются на узком экране. */
+.coverage-dimensions .ov-kpi { min-width: 0; font: inherit; text-align: left; cursor: pointer; }
+.coverage-dimensions .ov-label,
+.coverage-dimensions .ov-value,
+.coverage-dimensions .ov-note { display: block; }
+@media (min-width: 701px) {
+  .coverage-dimensions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

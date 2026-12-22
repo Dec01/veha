@@ -1,8 +1,8 @@
 ---
 title: Статус «Вехи»
 status: current
-verified: 2026-12-19
-sources: [README.md, pyproject.toml, CHANGELOG.md, veha/__init__.py, veha/viz/static/index.html, veha/viz/static/map2d.js, veha/viz/static/ring3d.js, veha/viz/static/atlas.js, veha/viz/static/dock.js, veha/viz/static/dashboard.js, veha/viz/static/style.css, tests/test_optin.py, tests/test_atlas_records.py, tests/test_import_egress.py, veha/config.py, veha/runner.py, veha/allure_runner.py, veha/lifecycle.py, veha/allure_store.py, tests/test_allure_store.py, tests/test_runner.py, tests/test_runner_allure.py, veha/redact.py, veha/core/sources.py, veha/core/graph.py, veha/core/map_state.py, tests/test_map_state.py, tests/test_saved_runs_api.py, tests/test_browser_run_state.py, tests/test_live.py, tests/test_log_pagination.py, veha/viz/app.py, veha/viz/live.py, veha/viz/export.py, veha/viz/assets.py, tests/test_export.py, veha/viz/static/api.js, veha/viz/agent.py, veha/viz/cases.py, tests/test_cases.py, veha/viz/chain.py, tests/test_chain.py, tests/test_allure_report_route.py, tests/test_plugin_run.py, tests/test_agent_api.py, tests/test_agent_skill.py, skills/veha/SKILL.md, skills/veha/scripts/veha_api.py, veha/cli.py, veha/listen.py, veha/demo.py, demo/generate.py, tests/test_graph_demo.py, tests/test_demo_command.py, tests/test_avg_null.py, tests/test_avg_rule.py, tests/test_reports_paths.py, MANIFEST.in, veha/scaffold.py, tests/test_init.py, Dockerfile, compose.example.yaml, tests/test_listen_host.py, tests/test_docker_files.py]
+verified: 2026-12-21
+sources: [README.md, pyproject.toml, CHANGELOG.md, veha/__init__.py, veha/viz/static/index.html, veha/viz/static/map2d.js, veha/viz/static/ring3d.js, veha/viz/static/atlas.js, veha/viz/static/dock.js, veha/viz/static/dashboard.js, veha/viz/static/style.css, tests/test_optin.py, tests/test_atlas_records.py, tests/test_import_egress.py, veha/config.py, veha/runner.py, veha/allure_runner.py, veha/lifecycle.py, veha/allure_store.py, tests/test_allure_store.py, tests/test_runner.py, tests/test_runner_allure.py, veha/redact.py, veha/core/sources.py, veha/core/graph.py, veha/core/map_state.py, veha/core/coverage.py, tests/test_map_state.py, tests/test_coverage_dimensions.py, tests/test_coverage_dimensions_ui.py, tests/test_saved_runs_api.py, tests/test_browser_run_state.py, tests/test_live.py, tests/test_log_pagination.py, veha/viz/app.py, veha/viz/live.py, veha/viz/export.py, veha/viz/assets.py, tests/test_export.py, veha/viz/static/api.js, veha/viz/agent.py, veha/viz/cases.py, tests/test_cases.py, veha/viz/chain.py, tests/test_chain.py, tests/test_allure_report_route.py, tests/test_plugin_run.py, tests/test_agent_api.py, tests/test_agent_skill.py, skills/veha/SKILL.md, skills/veha/scripts/veha_api.py, veha/cli.py, veha/listen.py, veha/demo.py, demo/generate.py, tests/test_graph_demo.py, tests/test_demo_command.py, tests/test_avg_null.py, tests/test_avg_rule.py, tests/test_reports_paths.py, MANIFEST.in, veha/scaffold.py, tests/test_init.py, Dockerfile, compose.example.yaml, tests/test_listen_host.py, tests/test_docker_files.py]
 audience: agent
 allow_version_literals: true
 ---
@@ -18,12 +18,22 @@ allow_version_literals: true
 |---|---|
 | Стадия | alpha: сервер — устанавливаемый пакет и потребитель `partest-atlas`; демонстрация — `veha demo` из пакета |
 | Код | пакет `veha/`: `config.py`, `core/` (чтение и вывод), `viz/` (FastAPI + статика), `runner.py`, `allure_runner.py`, `lifecycle.py`, `allure_store.py`, `redact.py`, `cli.py`, `listen.py` (слушающий сокет — единственный модуль с `socket`), `demo.py`, `scaffold.py` (`veha init`), данные `demo_data/` |
-| Тесты | `tests/`, pytest, без сети и без стенда. Кандидат 0.8.2: полный gate 2026-12-19 — тесты 651,1 с, линтер, Bandit и документация пройдены. Общий статус НЕПОЛНО только потому, что штатный pip-audit не читает extras; отдельные аудит фактического окружения и pip check чисты. Полный Chromium walkthrough и отдельная приёмка home/trend/back/contract/mobile на 375 px проверены. Настоящий Allure CLI, POSIX symlink и nginx ранее проверены локально на синтетических данных |
-| Версия | 0.8.2 — 2026-12-19, alpha: Python 3.14.4, partest 3.x и Atlas 0.5.x. Последний опубликованный выпуск — 0.8.2. Номер — только в `veha.__version__` (`pyproject.toml` берёт его динамически). Политика версий и граница публичного — в начале `CHANGELOG.md` |
-| Зависимости | `partest-atlas>=0.5,<0.6` (владелец формата артефактов, схема 2; проверка вида и области, поиск областей, ключи полезной нагрузки, безопасная история и полный срез покрытия делегированы ему; записи `db.effects`/`bus.flow` получают `run` и `phase`), `partest>=3.0.0,<4` (`redact.mask_secret`; ноль исходящего трафика при импорте держит `tests/test_import_egress.py`; сервер читает JSON отчётов partest обеих эпох), `fastapi>=0.132.0,<1`, `uvicorn>=0.27,<1`, `pydantic>=2.7,<3`, `PyYAML>=6.0.2,<7` |
+| Тесты | `tests/`, pytest, без сети и без стенда. Кандидат 0.9.0: полный набор 2026-12-21 — **954 passed, 10 skipped**, линтер, Bandit и документация пройдены. Общий статус gate НЕПОЛНО только потому, что штатный pip-audit не читает extras; основные и dev-зависимости отдельно прошли аудит. Финальный Chromium walkthrough после active/legacy split и отдельная приёмка desktop/mobile 390 px проверены. Настоящий Allure CLI, POSIX symlink и nginx ранее проверены локально на синтетических данных |
+| Версия | 0.9.0 — подготовленный кандидат 2026-12-21, alpha: Python 3.14.4, partest 3.x и Atlas 0.6.x. Последний опубликованный выпуск — 0.8.2. Номер — только в `veha.__version__` (`pyproject.toml` берёт его динамически). Политика версий и граница публичного — в начале `CHANGELOG.md` |
+| Зависимости | `partest-atlas>=0.6,<0.7` (владелец формата артефактов, схема 2, включая `load.profile`; проверка вида и области, поиск областей, ключи полезной нагрузки, безопасная история и полный срез покрытия делегированы ему; записи `db.effects`/`bus.flow` получают `run` и `phase`), `partest>=3.0.0,<4` (`redact.mask_secret`; ноль исходящего трафика при импорте держит `tests/test_import_egress.py`; сервер читает JSON отчётов partest обеих эпох), `fastapi>=0.132.0,<1`, `uvicorn>=0.27,<1`, `pydantic>=2.7,<3`, `PyYAML>=6.0.2,<7` |
 | Выпуск | открытый проект, MIT (решение 2026-10-18); 0.8.2 опубликован 2026-12-19. Колесо с демонстрационным набором, метаданные (лицензия SPDX `MIT`, классификатор Python 3.14), `CHANGELOG.md`, sdist с тестами. Официальное колесо собирается только из чистого клона, не из рабочей копии (в ней `veha/demo_data/` мог измениться). Ссылки README и CHANGELOG ведут на тег `v<версия>` выпуска |
 | История | публичная история начинается с первого коммита репозитория |
 | Вики | заведена 2026-09-07; проектный документ `docs/architecture.md` на страницы не разобран |
+
+## Кандидат 0.9.0: три измерения покрытия
+
+Реализованы функциональная методика, требования и нагрузка без общего усреднённого процента.
+Добавлены `core/coverage.py`, наблюдаемость/depth в state, новые вкладки, `load.profile` в
+демонстрации и `dimensions` в агентском API. Прямая связь direct + anchor — основной KPI
+требований; table/feature отделены. Нагрузка без замеров — «нет данных», не 0%. Текущий контракт
+и legacy/405 разделены. Старые снимки сохраняют fallback. Исправлена гонка публикации исхода
+записи прогона со сбросом графа. Кандидат подготовлен 2026-12-21; на PyPI ещё не опубликован.
+Модель и правила — [[components/coverage-dimensions]].
 
 ## Что готово
 
@@ -346,10 +356,11 @@ Allure, только если агент записал ровно такой no
 
 **Вебморда** (`veha/viz/static`) — в языке сайта partest.ru ([[decisions/visual-language]]).
 Шесть разделов: самостоятельный «Обзор», «Прогоны», «Покрытие», «Атлас», «Требования»,
-«Система». Обзор (`dashboard.js`) показывает шесть KPI, рабочую очередь, динамику, слабые
-сервисы и последние прогоны; при отсутствии snapshots использует runner.history. Актуальное
-накопленное покрытие и срез выбранного run переключаются явно; частичный прогон и требования
-ограничены его scope. Технические диагностики собраны в «Система → Источники».
+«Система». Обзор (`dashboard.js`) показывает состояние кейсов, три измерения покрытия,
+Live/MR, источники и Атлас, рабочую очередь, динамику, слабые сервисы и последние прогоны;
+при отсутствии snapshots использует runner.history. Актуальное накопленное покрытие и срез
+выбранного run переключаются явно; частичный прогон и требования ограничены его scope.
+Технические диагностики собраны в «Система → Источники».
 
 «Прогоны» содержат полный список, карточку теста с шагами и вложениями, конструктор цепочки,
 историю и ссылки только на существующие published Allure. `veha/viz/cases.py` и `/api/test-cases`
@@ -357,7 +368,7 @@ Allure, только если агент записал ровно такой no
 свой variant. Обзор и подраздел «Тест-кейсы» используют этот реестр для актуальных failed/broken,
 фильтров, пагинации, деталей, вложений, экспорта и rerun. Ручной перезапуск попадает в raw и не
 перерисовывает собственный вывод. Agent discovery и static export содержат реестр, skill — `cases`.
-«Покрытие» состоит из обзора,
+«Покрытие» состоит из функционального, требований, нагрузки,
 эндпоинтов, сервисов и матрицы проверок. Эндпоинты и сервисы раскрываются на месте: executed/missing,
 `coverageRuns`, `lastRun`, тесты, требования, действия и redacted JSON `veha.export.v1`. Детальная
 строка эндпоинта постоянно присутствует с `hidden`, поэтому повторный render не сбрасывает раскрытие.

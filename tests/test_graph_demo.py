@@ -137,6 +137,6 @@ def test_demo_ui_flow_is_in_the_agents_form(demo_root):
     from tests.conftest import artifact_path
 
     links = json.loads(artifact_path(demo_root, "ui.flow").read_text(encoding="utf-8"))["links"]
-    assert all(l["screen"].startswith("#/") for l in links)
-    assert any(any(ch.isdigit() for ch in l["screen"]) for l in links)
-    assert not any("{" in l["screen"] for l in links)
+    assert all(l["screen"].startswith("/#/") for l in links)
+    assert any("{id}" in l["screen"] for l in links)
+    assert all("{" not in l["screen"].replace("{id}", "") for l in links)

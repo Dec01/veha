@@ -211,7 +211,7 @@
    "partial": 2,
    "empty": 0,
    "exception": 0,
-   "avgCoverage": 93.05,
+   "avgCoverage": 93.06,
    "totalEndpoints": 6,
    "covered": 6
   },

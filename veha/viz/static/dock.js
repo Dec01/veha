@@ -30,8 +30,9 @@ const SECTIONS = [
   ['home', 'Обзор', [['home', 'Состояние']]],
   ['run', 'Прогоны', [['run', 'Выбранный прогон'], ['cases', 'Тест-кейсы'],
                       ['runner', 'Запуск и история'], ['log', 'Логи']]],
-  ['cov', 'Покрытие', [['overview', 'Обзор'], ['endpoints', 'Эндпоинты'],
-                       ['services', 'По сервисам'], ['matrix', 'Методика']]],
+  ['cov', 'Покрытие', [['overview', 'Функциональное'],
+                       ['requirementsCoverage', 'Требования'], ['loadCoverage', 'Нагрузка'],
+                       ['endpoints', 'Эндпоинты'], ['services', 'По сервисам'], ['matrix', 'Методика']]],
   ['map', 'Атлас', [['map', 'Сцена'], ['links', 'Связи'], ['atlasEndpoints', 'Эндпоинты']]],
   ['req', 'Требования', [['specs', 'Требования'], ['contract', 'Контракт']]],
   ['sys', 'Система', [['live', 'Стенд и MR'], ['schema', 'Данные'],
@@ -180,6 +181,27 @@ function viewSources() {
       <button class="act sm" data-source-open="${esc(item.kind)}">Скрыть</button></section></td></tr>` : ''}`).join('')}</tbody></table></div>`;
 }
 
+function dimensionCards() {
+  const d = g.dimensions || {};
+  const f = d.functional || {}, r = d.requirements || {}, l = d.load || {};
+  const fs = f.summary || {};
+  const card = (label, value, note, target, cls) => `<button class="ov-kpi ${cls || ''}"
+    data-coverage-tab="${target}"><span class="ov-label">${esc(label)}</span>
+    <span class="ov-value">${esc(value)}</span><span class="ov-note">${esc(note)}</span></button>`;
+  const reqSecondary = num((r.confidence || {}).table) + num((r.confidence || {}).feature);
+  return `<div class="ov-kpis coverage-dimensions">
+    ${card('Функциональное', pct(f.score), f.measured
+      ? `наблюдено ${pct(f.observedRatio)} · неизвестных ${num(fs.unknownOperations)}`
+      : 'наблюдений нет', 'overview', f.score == null ? 'part' : '')}
+    ${card('Требования', pct(r.score), r.measured
+      ? `direct + anchor ${num(r.covered)}/${num(r.total)} · слабые связи ${reqSecondary}`
+      : 'источник не подключён', 'requirementsCoverage', r.measured ? '' : 'part')}
+    ${card('Нагрузка', pct(l.score), l.measured
+      ? `${num(l.coveredOperations)}/${num(l.totalOperations)} операций · ${pluralRu(l.profiles, ['профиль', 'профиля', 'профилей'])}`
+      : 'нет нагрузочных замеров', 'loadCoverage', l.measured ? '' : 'part')}
+  </div>`;
+}
+
 let coverageBasis = 'cumulative';
 function viewOverview() {
   const selectedCoverage = coverageBasis === 'selected'
@@ -231,11 +253,28 @@ function viewOverview() {
       <code>rm -rf allure-results</code>.
     </div>` : '';
 
+  const functional = (g.dimensions || {}).functional || {};
+  const depth = (functional.summary || {}).depth || {};
+  const ui = functional.ui || {};
+  const functionalValue = functional.score == null ? s.avg : functional.score;
+  const functionalNote = functional.measured
+    ? `наблюдено ${pct(functional.observedRatio)} · unknown ${num((functional.summary || {}).unknownOperations)}`
+    : `${num(s.endpoints)} эндпоинтов · ${s.runCount == null
+      ? 'история не размечена' : `${num(s.runCount)} прогонов`} · накопленные наблюдения`;
+  const dimensionHtml = typeof dimensionCards === 'function' ? dimensionCards() : '';
+  const legacy = (functional.summary || {}).legacy;
   return context + warn + `<div class="grid-kpi">
-    ${kpi(cumulative ? 'Актуальное покрытие' : 'Покрытие прогона', pct(s.avg), noAvg && s.avg === null ? 'не посчитано'
-      : d == null ? 'по методике'
-      : `${d > 0 ? '▲' : '▼'} ${Math.abs(d)} п.п. к прошлому прогону`,
+    ${kpi(cumulative && functional.measured ? 'Методика · наблюденные'
+      : cumulative ? 'Актуальное покрытие' : 'Покрытие прогона',
+      cumulative ? pct(functionalValue) : pct(s.avg), cumulative ? functionalNote
+        : noAvg && s.avg === null ? 'не посчитано'
+        : d == null ? 'по методике'
+        : `${d > 0 ? '▲' : '▼'} ${Math.abs(d)} п.п. к прошлому прогону`,
       d == null || d < 0 ? null : 'var(--ok)')}
+    ${kpi('Глубина проверок', pct(depth.schemaPct), `status ${pct(depth.statusPct)} · values не измеряется`)}
+    ${kpi('UI-наблюдения', num(ui.observations) || '—', 'подраздел функционального · процента нет')}
+    ${legacy ? kpi('Legacy / 405', `${num(legacy.observedOperations)}/${num(legacy.observedOperations + legacy.unknownOperations)}`,
+      'история, а не цель полного P1-набора') : ''}
     ${kpi('Эндпоинтов в отчёте', s.endpoints == null ? '—' : num(s.endpoints),
       `${num(g.meta.endpoints)} узлов на карте`)}
     ${kpi('Прогон', r.total ? `${num(r.passed)}/${num(r.total)}` : '—',
@@ -247,7 +286,7 @@ function viewOverview() {
     ${kpi('Время прогона', ms(r.wallMs), `сумма тестов ${ms(r.sumMs)}`)}
     ${kpi('Отклик API', ms(s.msAvg), `p95 ${ms(s.msP95)} · макс ${ms(s.msMax)}`)}
   </div>
-
+  ${dimensionHtml}
   <div class="cols">
     <section class="win">
       <h3>Покрытие по статусам</h3>
@@ -280,6 +319,104 @@ function viewOverview() {
         .join('') || '<tr><td class="muted">падений нет</td></tr>'}</tbody></table>
     </section>
   </div>`;
+}
+
+/* ---------------------------------------------------- измерения покрытия */
+function viewRequirementsCoverage() {
+  const d = (g.dimensions || {}).requirements || {};
+  const confidence = d.confidence || {};
+  const kpi = (label, value, note) => `<div class="kpi"><div class="kv-label">${esc(label)}</div>
+    <div class="kv-value">${esc(value)}</div><div class="kv-sub">${esc(note)}</div></div>`;
+  return `<div class="page-heading"><div><h1>Покрытие требований</h1>
+    <p>Основной KPI — direct + anchor. Table и feature видны отдельно и не повышают его.</p></div></div>
+    ${dimensionCards()}<div class="grid-kpi">
+      ${kpi('Основное покрытие', pct(d.score), `${num(d.covered)} из ${num(d.total)} требований`)}
+      ${kpi('Любая связь', pct(d.observedRatio), `${num(d.linked)} связано · ${num(d.unknown)} без связи`)}
+      ${kpi('Прямые и anchor', num((confidence.direct || 0) + (confidence.anchor || 0)),
+        `direct ${num(confidence.direct)} · anchor ${num(confidence.anchor)}`)}
+      ${kpi('Слабая доказательность', num((confidence.table || 0) + (confidence.feature || 0)),
+        `table ${num(confidence.table)} · feature ${num(confidence.feature)}`)}
+    </div>${viewSpecs()}`;
+}
+
+let loadMode = 'operations';
+let loadOpen = '';
+
+function pluralRu(value, forms) {
+  const n = Math.abs(num(value)) % 100, d = n % 10;
+  const index = d === 1 && n !== 11 ? 0 : (d >= 2 && d <= 4 && (n < 12 || n > 14) ? 1 : 2);
+  return `${num(value)} ${forms[index]}`;
+}
+
+function loadStatus(status) {
+  return ({ completed: 'завершён', stopped: 'остановлен по порогу', breached: 'порог достигнут',
+    cancelled: 'отменён', interrupted: 'прерван' })[status] || status || 'неизвестно';
+}
+
+function loadDetail(row) {
+  const m = row.metrics || {}, run = row.run || {}, latency = m.latencyMs || {};
+  const events = row.events || [];
+  return `<tr class="endpoint-detail"><td colspan="8"><div class="endpoint-detail-grid">
+    <section><h3>Прогон и профиль</h3><p>${esc(run.id || '—')} · ${esc(run.startedAt || '—')} → ${esc(run.finishedAt || '—')}</p>
+      <p>${esc((row.profile || {}).name || '—')} / ${esc((row.profile || {}).type || '—')} · ${esc(loadStatus(run.status))}</p>
+      <p>Запросов ${num(m.totalRequests)} · успешных ${num(m.successRequests)} · ошибок ${num(m.errorRequests)}
+        · 5xx ${num(m.server5xxRequests)} · длительность ${num(m.durationSec)} с</p>
+      <button class="act sm" data-atlas-node="${esc(row.id || '')}">Открыть операцию в Атласе</button>
+      <button class="act sm" data-export-load="${esc(run.id || '')}">Экспорт замера</button></section>
+    <section><h3>Насыщение и деградация</h3>
+      <p>p50 ${ms(latency.p50)} · p95 ${ms(latency.p95)} · p99 ${ms(latency.p99)} · max ${ms(latency.max)}</p>
+      <p>Точка насыщения: ${m.saturationPointConcurrency == null ? 'не измерено' : num(m.saturationPointConcurrency)}</p>
+      <p>Наклон: ${m.degradationSlopePctPerMin == null ? 'не измерено' : `${num(m.degradationSlopePctPerMin)} %/мин`}
+        · ${esc(m.degradationStatus || 'not_measured')}</p></section>
+    <section><h3>События и причины остановки</h3>
+      ${events.length ? `<pre class="attach">${esc(JSON.stringify(events, null, 2))}</pre>`
+        : '<p class="muted">Событий не записано</p>'}</section>
+  </div></td></tr>`;
+}
+
+function viewLoadCoverage() {
+  const d = (g.dimensions || {}).load || {};
+  const operations = d.operations || [];
+  const history = (d.history || []).slice().reverse();
+  const modeButtons = `<div class="chips pad-b" role="group" aria-label="Нагрузочные данные">
+    <button class="chip ${loadMode === 'operations' ? 'on' : ''}" data-load-mode="operations">Операции и профили</button>
+    <button class="chip ${loadMode === 'history' ? 'on' : ''}" data-load-mode="history">История замеров</button></div>`;
+  const empty = `<div class="pad muted">Нагрузочных замеров нет. Это не 0% и не падение:
+    источник <code>load.profile</code> не подключён. Пороги RPS и latency назначает владелец стенда.</div>`;
+  let body = empty;
+  if (loadMode === 'operations' && operations.length) {
+    body = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Операция</th><th>Профиль</th><th>Статус</th>
+      <th>RPS</th><th>p95 / p99</th><th>Ошибки</th><th>Деградация</th><th></th></tr></thead><tbody>
+      ${operations.map((row) => {
+        const m = row.metrics || {}, latency = m.latencyMs || {}, run = row.run || {};
+        const open = loadOpen === row.id;
+        return `<tr><td><code>${esc((row.operation || {}).key || row.id)}</code></td>
+          <td>${esc((row.profile || {}).name || '—')}<small class="muted"> · ${pluralRu(row.historyCount, ['замер', 'замера', 'замеров'])}</small></td>
+          <td><span class="chip ${['stopped', 'breached', 'interrupted'].includes(run.status) ? 'bad' : ''}">${esc(loadStatus(run.status))}</span></td>
+          <td class="num">${num(m.actualRps)}</td><td class="num">${ms(latency.p95)} / ${ms(latency.p99)}</td>
+          <td class="num">${pct(m.errorRatePct)} · 5xx ${pct(m.server5xxRatePct)}</td>
+          <td>${esc(m.degradationStatus || 'not_measured')}</td>
+          <td><button class="act sm" data-load-open="${esc(row.id)}" aria-expanded="${open}">${open ? 'Скрыть' : 'Подробнее'}</button></td></tr>
+          ${open ? loadDetail(row) : ''}`;
+      }).join('')}</tbody></table></div>`;
+  } else if (loadMode === 'history' && history.length) {
+    body = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Время</th><th>Операция</th><th>Профиль</th>
+      <th>Статус</th><th>RPS</th><th>p95</th><th>Ошибки</th><th></th></tr></thead><tbody>
+      ${history.map((row) => {
+        const m = row.metrics || {}, run = row.run || {}, latency = m.latencyMs || {};
+        const open = loadOpen === run.id;
+        return `<tr><td>${esc(run.finishedAt || run.startedAt || '—')}</td>
+          <td><code>${esc((row.operation || {}).key || '—')}</code></td><td>${esc((row.profile || {}).name || '—')}</td>
+          <td>${esc(loadStatus(run.status))}</td><td class="num">${num(m.actualRps)}</td>
+          <td class="num">${ms(latency.p95)}</td><td class="num">${pct(m.errorRatePct)}</td>
+          <td><button class="act sm" data-load-open="${esc(run.id)}" aria-expanded="${open}">${open ? 'Скрыть' : 'Подробнее'}</button></td></tr>
+          ${open ? loadDetail({ ...row, id: run.id }) : ''}`;
+      }).join('')}</tbody></table></div>`;
+  }
+  return `<div class="page-heading"><div><h1>Покрытие нагрузки</h1>
+    <p>${d.measured ? `${num(d.coveredOperations)} из ${num(d.totalOperations)} операций имеют замер · ${pluralRu(d.profiles, ['профиль', 'профиля', 'профилей'])}`
+      : 'Нет данных для процента. Нагрузка не считается нулевой.'}</p></div></div>
+    ${dimensionCards()}${modeButtons}${body}`;
 }
 
 /* -------------------------------------------------------------- эндпоинты */
@@ -2127,6 +2264,7 @@ function render() {
   }
   renderDockNav();
   dockBody.innerHTML = ({ home: viewHome, overview: viewOverview, endpoints: viewEndpoints,
+    requirementsCoverage: viewRequirementsCoverage, loadCoverage: viewLoadCoverage,
     matrix: viewMethod, links: viewLinks, specs: viewSpecs, sources: viewSources,
     atlasEndpoints: viewAtlasEndpoints,
     contract: viewContract, schema: viewSchema,
@@ -2139,6 +2277,20 @@ function wire() {
   if (tab === 'home') renderDashboard();
   dockBody.querySelectorAll('[data-covbasis]').forEach((el) =>
     el.addEventListener('click', () => { coverageBasis = el.dataset.covbasis; render(); }));
+  dockBody.querySelectorAll('[data-coverage-tab]').forEach((el) =>
+    el.addEventListener('click', () => openTab(el.dataset.coverageTab)));
+  dockBody.querySelectorAll('[data-load-mode]').forEach((el) =>
+    el.addEventListener('click', () => { loadMode = el.dataset.loadMode; loadOpen = ''; render(); }));
+  dockBody.querySelectorAll('[data-load-open]').forEach((el) =>
+    el.addEventListener('click', () => {
+      loadOpen = loadOpen === el.dataset.loadOpen ? '' : el.dataset.loadOpen; render();
+    }));
+  dockBody.querySelectorAll('[data-export-load]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const row = (((g.dimensions || {}).load || {}).history || [])
+        .find((item) => (item.run || {}).id === el.dataset.exportLoad);
+      if (row) downloadJson(`veha-load-${el.dataset.exportLoad.replace(/[^a-zA-Z0-9._-]+/g, '_')}.json`, 'load', row);
+    }));
   dockBody.querySelectorAll('[data-plugin-save]').forEach((el) =>
     el.addEventListener('click', () => savePlugin(el.dataset.pluginSave)));
   dockBody.querySelectorAll('[data-plugin-run]').forEach((el) =>

@@ -70,7 +70,7 @@ window.vehaDashboard = (function () {
       'specs.requirements': 'specs', 'runner.history': 'runner',
       'contract.openapi': 'contract', 'db.schema': 'schema', 'db.effects': 'schema',
       'bus.flow': 'map', 'containers.logs': 'live', 'ui.flow': 'map',
-      'load.profile': 'sources',
+      'load.profile': 'loadCoverage',
     }[kind] || 'sources';
   }
 
@@ -223,6 +223,10 @@ window.vehaDashboard = (function () {
     const meta = graph.meta || {};
     const partial = meta.partialRun === true;
     const summary = (graph.coverage || {}).summary || {};
+    const dimensions = graph.dimensions || {};
+    const functional = dimensions.functional || {};
+    const requirementDimension = dimensions.requirements || {};
+    const loadDimension = dimensions.load || {};
     const nodes = num(meta.nodes) || (graph.nodes || []).length;
     const edges = num(meta.edges) || ((graph.edgeSets || {}).structure || graph.edges || []).length;
     const src = sources(graph);
@@ -248,20 +252,34 @@ window.vehaDashboard = (function () {
     ${generated ? `<div class="home-context-note">${coverageMeta.cumulative ? 'Покрытие накоплено' : 'Срез покрытия'}:
       ${esc(dateText(generated))}. Выбранный прогон — отдельный срез результатов.</div>` : ''}`;
 
+    const functionalValue = functional.score == null ? summary.avg : functional.score;
+    const functionalLabel = functional.measured ? 'Функциональное' : 'Актуальное покрытие';
+    const functionalNote = functional.measured
+      ? `наблюдено ${esc(pct(functional.observedRatio))} · unknown ${num(summary.unknownOperations)}`
+      : `${num(summary.endpoints)} эндпоинтов · ${summary.runCount == null
+        ? 'история не размечена' : `${num(summary.runCount)} прогонов`} · накопленные наблюдения`;
+    const requirementLabel = !requirementDimension.measured && partial
+      ? 'Требования · этот прогон' : 'Требования';
+    const requirementValue = requirementDimension.measured ? pct(requirementDimension.score)
+      : requirements.length ? `${reqLinked} / ${requirements.length}` : '—';
+    const requirementNote = requirementDimension.measured
+      ? `direct + anchor ${num(requirementDimension.covered)}/${num(requirementDimension.total)} · любая связь ${reqLinked}`
+      : requirements.length ? (partial ? 'связи в этом прогоне · не оценка всей базы'
+        : 'связаны с тестами · остальные требуют разбора') : 'источник не подключён';
+
     const cards = `<div class="ov-kpis">
       ${kpi('Все кейсы', 'читаю…',
         '<span id="home-cases-note">последнее состояние каждого variant</span>',
         '', 'cases', 'home-cases-total')}
-      ${kpi('Актуальное покрытие', esc(pct(summary.avg)),
-        `${num(summary.endpoints)} эндпоинтов · ${summary.runCount == null
-          ? 'история не размечена' : `${num(summary.runCount)} прогонов`}${
-          summary.fullBaseline ? ' · полный API-baseline' : ' · накопленные наблюдения'}`,
-        '', 'overview')}
-      ${kpi(partial ? 'Требования · этот прогон' : 'Требования',
-        requirements.length ? `${reqLinked} / ${requirements.length}` : '—',
-        requirements.length ? (partial ? 'связи в этом прогоне · не оценка всей базы'
-          : 'связаны с тестами · остальные требуют разбора') : 'источник не подключён',
-        requirements.length && reqLinked < requirements.length ? 'part' : '', 'specs')}
+      ${kpi(functionalLabel, esc(pct(functionalValue)), functionalNote,
+        functional.measured ? '' : 'part', 'overview')}
+      ${kpi(requirementLabel, esc(requirementValue), requirementNote,
+        requirementDimension.measured && requirementDimension.covered < requirementDimension.total ? 'part' : '',
+        'requirementsCoverage')}
+      ${kpi('Нагрузка', esc(pct(loadDimension.score)),
+        loadDimension.measured
+          ? `${num(loadDimension.coveredOperations)}/${num(loadDimension.totalOperations)} операций · ${plural(loadDimension.profiles, ['профиль', 'профиля', 'профилей'])}`
+          : 'нет нагрузочных замеров', loadDimension.measured ? '' : 'part', 'loadCoverage')}
       ${kpi('Стенд и MR', '<span class="muted">читаю…</span>',
         'контейнеры и очередь проверки', '', 'live', 'overview-live')}
       ${kpi('Источники', src.length ? `${sourceOk} / ${src.length}` : '—',

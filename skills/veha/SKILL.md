@@ -54,6 +54,8 @@ python scripts/veha_api.py node "api:GET /v1/example"
 
 Использовать `total`, `limit`, `offset`, `truncated` для пагинации. `cases` показывает последнее состояние каждого variant по сохранённым прогонам и текущему raw; `issues` — актуальные failed/broken после слияния, а не просто проблемы последнего run. Детали и вложения читать только в указанном кейсом run. Не объединять shards без общего manifest и не выдавать реестр за удалённую историю.
 
+В `coverage.dimensions` три независимые метрики: `functional` (методика по наблюдённым операциям), `requirements` (direct + anchor) и `load` (операции с нагрузочным замером). Смотреть `observedRatio` и `unknownOperations` рядом с `score`; `null` означает «не измерено», а не 0. Table/feature не приравнивать к direct/anchor. Не усреднять три метрики и не называть отсутствие `load.profile` нулевой нагрузкой.
+
 ## Контейнеры и логи
 
 ```bash

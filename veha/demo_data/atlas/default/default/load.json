@@ -1,0 +1,99 @@
+{
+ "version": 2,
+ "kind": "load.profile",
+ "scope": {
+  "system": "default",
+  "env": "default"
+ },
+ "collected_at": "2026-09-13T19:55:00+03:00",
+ "collector": "veha-demo/generate",
+ "profiles": [
+  {
+   "operation": {
+    "method": "GET",
+    "path": "/api/v1/orders",
+    "canonicalPath": "/api/v1/orders",
+    "key": "GET /api/v1/orders"
+   },
+   "profile": {
+    "name": "steady-read",
+    "type": "linear"
+   },
+   "run": {
+    "id": "load-demo-1",
+    "startedAt": "2026-09-13T19:10:00+03:00",
+    "finishedAt": "2026-09-13T19:15:00+03:00",
+    "status": "completed"
+   },
+   "metrics": {
+    "totalRequests": 1200,
+    "successRequests": 1180,
+    "errorRequests": 20,
+    "server5xxRequests": 4,
+    "actualRps": 4.0,
+    "durationSec": 300.0,
+    "successRatePct": 98.33,
+    "errorRatePct": 1.67,
+    "server5xxRatePct": 0.33,
+    "latencyMs": {
+     "p50": 50.0,
+     "p95": 110.0,
+     "p99": 180.0,
+     "max": 300.0
+    },
+    "saturationPointConcurrency": 40,
+    "degradationSlopePctPerMin": 0.0,
+    "degradationStatus": "stable"
+   },
+   "events": [],
+   "evidence": "measured"
+  },
+  {
+   "operation": {
+    "method": "GET",
+    "path": "/api/v1/orders/report/sales",
+    "canonicalPath": "/api/v1/orders/report/sales",
+    "key": "GET /api/v1/orders/report/sales"
+   },
+   "profile": {
+    "name": "stress-read",
+    "type": "stress"
+   },
+   "run": {
+    "id": "load-demo-2",
+    "startedAt": "2026-09-13T19:10:00+03:00",
+    "finishedAt": "2026-09-13T19:15:00+03:00",
+    "status": "stopped"
+   },
+   "metrics": {
+    "totalRequests": 300,
+    "successRequests": 270,
+    "errorRequests": 30,
+    "server5xxRequests": 12,
+    "actualRps": 1.0,
+    "durationSec": 300.0,
+    "successRatePct": 90.0,
+    "errorRatePct": 10.0,
+    "server5xxRatePct": 4.0,
+    "latencyMs": {
+     "p50": 60.0,
+     "p95": 140.0,
+     "p99": 240.0,
+     "max": 400.0
+    },
+    "saturationPointConcurrency": 24,
+    "degradationSlopePctPerMin": 18.0,
+    "degradationStatus": "moderate"
+   },
+   "events": [
+    {
+     "event": "stopped",
+     "reasons": [
+      "демонстрационный порог p95"
+     ]
+    }
+   ],
+   "evidence": "measured"
+  }
+ ]
+}

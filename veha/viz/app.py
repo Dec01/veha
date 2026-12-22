@@ -767,13 +767,16 @@ def create_app(root: Path, *, scope: Optional[Scope] = None, readonly: bool = Tr
         и после сбоя: прогон мог переписать артефакты и `coverage.json`.
         """
         try:
-            srv.history_write = _write_run(state, scope)
+            outcome = _write_run(state, scope)
         except Exception as exc:
-            srv.history_write = _history_outcome(
+            outcome = _history_outcome(
                 "error", f"запись прогона не удалась: {_error_text(exc)}",
                 veha_runner.history_limit_checked(srv.cfg)[1])
         finally:
             srv.drop_graph()
+        # Публикуем исход только после сброса кэша: параллельный запрос истории не должен
+        # увидеть завершённую запись вместе со старым графом.
+        srv.history_write = outcome
 
     def _error_text(exc: BaseException) -> str:
         """Причина сбоя для вебморды — без абсолютных путей.

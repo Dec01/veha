@@ -23,6 +23,7 @@ from partest_atlas.collect import ui_flow as atlas_ui_flow
 from veha import redact
 from veha.config import Config, is_link
 from veha.core import sources as core_sources
+from veha.core.coverage import functional_summary
 
 VERSION = 1
 OBSERVED_KINDS = ("ui.flow", "db.effects", "bus.flow", "containers.logs")
@@ -158,6 +159,22 @@ def _merge_endpoint(old: Dict[str, Any], new: Dict[str, Any]) -> Dict[str, Any]:
         out["calls"] = old_calls + new_calls
     if old.get("timing") is not None or new.get("timing") is not None:
         out["timing"] = core_sources._merge_timing(old.get("timing"), new.get("timing"))
+    depths = [value for value in (old.get("depth"), new.get("depth")) if isinstance(value, dict)]
+    if depths:
+        out["depth"] = {
+            key: max((depth.get(key) or 0) for depth in depths)
+            for key in ("cells", "status", "schema")
+        } | {"values": None}
+    out["kind"] = "exception" if out["status"] == "exception" else (
+        "unseen" if not (isinstance(out.get("calls"), (int, float)) and out["calls"] > 0)
+        else out["status"]
+    )
+    aliases = {}
+    for alias in [*(old.get("aliases") or []), *(new.get("aliases") or [])]:
+        if isinstance(alias, dict):
+            aliases[json.dumps(alias, sort_keys=True, ensure_ascii=False)] = alias
+    if aliases:
+        out["aliases"] = list(aliases.values())
     old_runs = list(old.get("coverageRuns") or [])
     last_run = new.get("lastRun") or old.get("lastRun")
     run_id = (last_run or {}).get("id") if isinstance(last_run, dict) else None
@@ -209,6 +226,7 @@ def _coverage_summary(endpoints: List[Dict[str, Any]], current_extras: Dict[str,
     run_count = len(run_ids) or None
     extras = dict(old_extras or current_extras)
     extras["summary"] = {
+        **functional_summary(endpoints, avg_rule=rule),
         "avg": avg, "endpoints": len(endpoints),
         "full": sum(e.get("status") == "full" for e in endpoints),
         "partial": sum(e.get("status") == "partial" for e in endpoints),

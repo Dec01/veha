@@ -30,6 +30,7 @@ from partest_atlas.artifacts import Scope
 
 from veha import config as veha_config
 from veha.core import sources as src
+from veha.core.coverage import build_dimensions
 from veha.core.sources import (PLACEHOLDER_RE, Sources, api_id, base_nodeid, norm_path,
                                norm_screen)
 
@@ -1094,6 +1095,9 @@ def build(s: Sources) -> dict:
                 "method": e.get("method"), "path": e.get("path"),
                 "subtype": e.get("subtype"),
                 "coverage": e.get("coverage"), "status": e.get("status"),
+                "kind": e.get("kind"), "depth": e.get("depth"),
+                "canonicalPath": e.get("canonicalPath"), "operationKey": e.get("operationKey"),
+                "aliases": e.get("aliases") or [],
                 "executed": e.get("executed") or [], "missing": e.get("missing") or [],
                 "calls": e.get("calls"), "timing": e.get("timing") or {},
                 "lastRun": e.get("lastRun") or {}, "coverageRuns": e.get("coverageRuns") or [],
@@ -1259,6 +1263,7 @@ def build(s: Sources) -> dict:
         "coverage": _methodology_edges(cov, known),
     }
     artifacts_status = arts.as_dict()
+    load_profiles = arts.payload("load.profile")
     return {
         "meta": {
             "endpoints": sum(1 for n in nodes.values() if n.kind == "endpoint"),
@@ -1291,8 +1296,18 @@ def build(s: Sources) -> dict:
         "artifacts": artifacts_status,
         "specs": specs,
         "contract": contract,
+        "contractOperations": ax["openapi"],
         "run": run,
         "coverage": cov_extras,
+        "dimensions": build_dimensions(
+            {"meta": {"uiTests": sum(1 for t in tests if t["isUi"])},
+             "coverage": cov_extras,
+             "specs": specs,
+             "contractOperations": ax["openapi"],
+             "nodes": [n.__dict__ for n in nodes.values()]},
+            load_profiles,
+        ),
+        "load": {"profiles": load_profiles},
         "db": db,
         "screens": s.screens,
         "screenAlias": s.screen_alias,

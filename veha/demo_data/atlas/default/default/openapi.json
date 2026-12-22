@@ -4363,5 +4363,9 @@
   ],
   "deprecated": 1,
   "withDescription": 0
+ },
+ "info": {
+  "title": "Сеть N — витрина и склад",
+  "version": "2026.09.3"
  }
 }

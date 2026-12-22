@@ -42,6 +42,7 @@ def _coverage(graph: dict) -> dict:
         "summary": coverage.get("summary") or {},
         "services": coverage.get("services") or [],
         "missingTop": coverage.get("missingTop") or [],
+        "dimensions": graph.get("dimensions") or {},
         "partialRun": bool((graph.get("meta") or {}).get("partialRun")),
         "partialReasons": (graph.get("meta") or {}).get("partialReasons") or [],
         "mapScope": _map_scope(graph),
