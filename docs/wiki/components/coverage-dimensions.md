@@ -1,7 +1,7 @@
 ---
 title: Три измерения покрытия
 status: current
-verified: 2026-12-21
+verified: 2026-12-22
 sources: [veha/core/coverage.py, veha/core/map_state.py, veha/core/graph.py, veha/viz/agent.py, veha/viz/static/dashboard.js, veha/viz/static/dock.js, tests/test_coverage_dimensions.py, tests/test_coverage_dimensions_ui.py]
 audience: agent
 ---

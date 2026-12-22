@@ -1,7 +1,7 @@
 ---
 title: Веха в контейнере
 status: current
-verified: 2026-12-21
+verified: 2026-12-22
 sources: [Dockerfile, compose.example.yaml, .dockerignore, veha/cli.py, veha/listen.py, veha/viz/app.py, veha/config.py, veha/runner.py, veha/allure_store.py, veha/core/map_state.py, veha/viz/live.py]
 audience: user
 # адреса 127.0.0.1 и 0.0.0.0 линтер принимает за версии

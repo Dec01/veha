@@ -1,7 +1,7 @@
 ---
 title: Имена проекта, пакета, команды и формата
 status: current
-verified: 2026-12-21
+verified: 2026-12-22
 sources: [README.md]
 audience: maintainer
 ---

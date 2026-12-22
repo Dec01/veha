@@ -1,7 +1,7 @@
 ---
 title: Визуальный язык вебморды
 status: current
-verified: 2026-12-21
+verified: 2026-12-22
 sources: [veha/viz/static/style.css, veha/viz/static/map2d.js, veha/viz/static/atlas.js, veha/viz/static/scene3d.js, veha/viz/static/ring3d.js, veha/viz/static/dock.js, veha/viz/static/dashboard.js, veha/viz/static/index.html]
 audience: maintainer
 ---
